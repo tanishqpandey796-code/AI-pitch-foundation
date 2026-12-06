@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ShieldCheck, Star, Eye } from 'lucide-react';
-import { Badge, Button, PageHeader } from '@/components/common';
+import { Badge, Button, LoadingSpinner, PageHeader } from '@/components/common';
 import {
   DataTable,
   EmptyState,
@@ -11,71 +11,55 @@ import {
   VerificationModal,
   WorkerDetailsModal,
 } from '@/components/admin';
-import { ADMIN_DEMO_NOTICE } from '@/data/admin/dashboardStats';
 import { useAdmin } from '@/context/AdminContext';
+import { buildInitialsAvatar } from '@/utils/avatars';
 import { cn } from '@/utils/cn';
 
 const FILTER_TABS = [
   { key: 'all', label: 'All Workers' },
   { key: 'pending', label: 'Pending Verification' },
   { key: 'verified', label: 'Verified' },
+  { key: 'documents_requested', label: 'Docs Requested' },
   { key: 'rejected', label: 'Rejected' },
   { key: 'suspended', label: 'Suspended' },
 ];
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 8;
 
-/**
- * Admin Worker Management & Verification (/admin/workers).
- */
 export default function AdminWorkersPage() {
-  const {
-    workers,
-    approveWorker,
-    rejectWorker,
-    requestWorkerDocuments,
-    suspendWorker,
-    reactivateWorker,
-  } = useAdmin();
+  const { workers, loading, moderateWorker } = useAdmin();
 
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
   const [selectedWorker, setSelectedWorker] = useState(null);
-  const [verificationAction, setVerificationAction] = useState(null);
+  const [verificationState, setVerificationState] = useState({
+    worker: null,
+    type: 'approve',
+  });
 
   const filteredWorkers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-
-    return workers.filter((worker) => {
+    return workers.filter((w) => {
+      const accountStatus = w.user?.accountStatus || 'active';
+      if (activeTab === 'suspended' && accountStatus !== 'suspended') return false;
       if (
-        activeTab === 'pending' &&
-        worker.verificationStatus !== 'Pending Verification'
+        activeTab !== 'all' &&
+        activeTab !== 'suspended' &&
+        w.verificationStatus !== activeTab
       ) {
         return false;
       }
-      if (activeTab === 'verified' && worker.verificationStatus !== 'Verified') {
-        return false;
-      }
-      if (activeTab === 'rejected' && worker.verificationStatus !== 'Rejected') {
-        return false;
-      }
-      if (activeTab === 'suspended' && worker.accountStatus !== 'Suspended') {
-        return false;
-      }
-
       if (!query) return true;
       return [
-        worker.id,
-        worker.name,
-        worker.profession,
-        worker.serviceLocation,
-        ...worker.skills,
+        w.user?.name,
+        w.user?.email,
+        w.profession,
+        w.locationLabel,
       ]
-        .join(' ')
-        .toLowerCase()
-        .includes(query);
+        .filter(Boolean)
+        .some((val) => val.toLowerCase().includes(query));
     });
   }, [workers, activeTab, searchQuery]);
 
@@ -84,98 +68,65 @@ export default function AdminWorkersPage() {
     return filteredWorkers.slice(start, start + PAGE_SIZE);
   }, [filteredWorkers, currentPage]);
 
-  const handleVerificationSubmit = (workerId, actionType, note) => {
-    if (actionType === 'approve') approveWorker(workerId, note);
-    if (actionType === 'reject') rejectWorker(workerId, note);
-    if (actionType === 'docs') requestWorkerDocuments(workerId, note);
-    if (actionType === 'suspend') suspendWorker(workerId, note);
-    if (actionType === 'reactivate') reactivateWorker(workerId, note);
-  };
-
-  const handleReset = () => {
-    setActiveTab('all');
-    setSearchQuery('');
-    setCurrentPage(1);
-  };
-
   const columns = [
     {
       key: 'name',
       label: 'Worker',
-      render: (row) => (
-        <div className="flex items-center gap-3">
-          <img
-            src={row.photo}
-            alt={row.name}
-            className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover"
-          />
-          <div className="min-w-0">
-            <p className="truncate font-semibold text-ink">{row.name}</p>
-            <p className="truncate text-xs text-ink-secondary">
-              {row.profession}
-            </p>
+      render: (row) => {
+        const user = row.user || {};
+        return (
+          <div className="flex items-center gap-3">
+            <img
+              src={
+                user.avatarUrl ||
+                buildInitialsAvatar(user.name || 'Worker', '#E6F8F6', '#0D9488')
+              }
+              alt={user.name || 'Worker'}
+              className="h-9 w-9 shrink-0 rounded-full border border-border object-cover"
+            />
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-ink">{user.name || 'Worker'}</p>
+              <p className="truncate text-xs text-ink-secondary">{row.profession}</p>
+            </div>
           </div>
+        );
+      },
+    },
+    {
+      key: 'location',
+      label: 'Area & Rate',
+      render: (row) => (
+        <div className="text-xs">
+          <p className="font-medium text-ink">
+            {row.locationLabel || row.serviceAreas?.[0] || 'Not set'}
+          </p>
+          <p className="text-ink-secondary">
+            Rs. {Number(row.startingPrice ?? 0).toLocaleString()} ({row.pricingType || 'starting'})
+          </p>
         </div>
-      ),
-    },
-    {
-      key: 'skills',
-      label: 'Skills',
-      render: (row) => (
-        <div className="flex max-w-[200px] flex-wrap gap-1">
-          {row.skills.slice(0, 2).map((skill) => (
-            <Badge key={skill} variant="neutral">
-              {skill}
-            </Badge>
-          ))}
-        </div>
-      ),
-    },
-    {
-      key: 'experienceYears',
-      label: 'Experience',
-      render: (row) => (
-        <span className="whitespace-nowrap text-xs text-ink-secondary">
-          {row.experienceYears} yrs
-        </span>
-      ),
-    },
-    {
-      key: 'serviceLocation',
-      label: 'Location',
-      render: (row) => (
-        <span className="whitespace-nowrap text-xs text-ink-secondary">
-          {row.serviceLocation}
-        </span>
       ),
     },
     {
       key: 'rating',
-      label: 'Rating / Jobs',
+      label: 'Rating',
       render: (row) => (
-        <div className="whitespace-nowrap text-xs">
-          <span className="inline-flex items-center gap-1 font-semibold text-ink">
-            <Star
-              className="h-3.5 w-3.5 fill-amber-400 text-amber-400"
-              aria-hidden="true"
-            />
-            {row.rating.toFixed(1)}
-          </span>
-          <span className="ml-1.5 text-ink-secondary">
-            ({row.completedJobs})
-          </span>
-        </div>
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink">
+          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+          {Number(row.rating || 0).toFixed(1)} ({row.reviewsCount || 0})
+        </span>
       ),
     },
     {
       key: 'verificationStatus',
       label: 'Verification',
-      render: (row) => <StatusBadge status={row.verificationStatus} />,
-    },
-    {
-      key: 'accountStatus',
-      label: 'Account',
-      render: (row) => <StatusBadge status={row.accountStatus} />,
+      render: (row) => (
+        <div className="flex flex-wrap gap-1.5">
+          <StatusBadge status={row.verificationStatus} />
+          {row.user?.accountStatus === 'suspended' && (
+            <StatusBadge status="suspended" />
+          )}
+        </div>
+      ),
     },
     {
       key: 'actions',
@@ -191,12 +142,11 @@ export default function AdminWorkersPage() {
           >
             Inspect
           </Button>
-          {row.verificationStatus === 'Pending Verification' && (
+          {row.verificationStatus !== 'verified' && (
             <Button
               size="sm"
-              variant="primary"
               onClick={() =>
-                setVerificationAction({ worker: row, actionType: 'approve' })
+                setVerificationState({ worker: row, type: 'approve' })
               }
             >
               Approve
@@ -207,44 +157,36 @@ export default function AdminWorkersPage() {
     },
   ];
 
+  if (loading && workers.length === 0) {
+    return (
+      <div className="py-20">
+        <LoadingSpinner size="lg" text="Loading worker directory..." />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Worker Management & Verification"
-        description={ADMIN_DEMO_NOTICE}
-        badge={
-          <Badge variant="secondary" dot>
-            {
-              workers.filter(
-                (w) => w.verificationStatus === 'Pending Verification'
-              ).length
-            }{' '}
-            Pending Verification
-          </Badge>
-        }
+        description="Review applications, approve verified professionals, request details, or suspend accounts."
+        badge={<Badge variant="secondary">{workers.length} Workers</Badge>}
       />
 
-      {/* Filter Tabs */}
-      <div
-        role="tablist"
-        aria-label="Worker verification filters"
-        className="flex flex-wrap gap-2"
-      >
+      <div className="flex flex-wrap gap-2">
         {FILTER_TABS.map((tab) => (
           <button
             key={tab.key}
             type="button"
-            role="tab"
-            aria-selected={activeTab === tab.key}
             onClick={() => {
               setActiveTab(tab.key);
               setCurrentPage(1);
             }}
             className={cn(
-              'min-h-[40px] rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors sm:text-sm',
+              'rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors',
               activeTab === tab.key
-                ? 'border-primary bg-primary text-white shadow-sm'
-                : 'border-border bg-surface text-ink-secondary hover:bg-background hover:text-ink'
+                ? 'bg-primary text-white'
+                : 'border border-border bg-surface text-ink-secondary hover:text-ink'
             )}
           >
             {tab.label}
@@ -252,32 +194,27 @@ export default function AdminWorkersPage() {
         ))}
       </div>
 
-      <TableFilters
-        hasActiveFilters={Boolean(searchQuery || activeTab !== 'all')}
-        onReset={handleReset}
-      >
+      <TableFilters>
         <SearchInput
           value={searchQuery}
           onChange={(val) => {
             setSearchQuery(val);
             setCurrentPage(1);
           }}
-          placeholder="Search worker name, skill, or location..."
-          ariaLabel="Search workers"
-          className="sm:col-span-2 lg:col-span-3"
+          placeholder="Search worker name, email, profession, area..."
+          className="flex-1"
         />
       </TableFilters>
 
       <DataTable
         columns={columns}
         data={paginatedWorkers}
+        keyExtractor={(row) => row._id}
         emptyState={
           <EmptyState
             icon={ShieldCheck}
-            title="No workers match your filter"
-            description="Try switching verification tabs or clearing the search query."
-            actionLabel="Reset Filters"
-            onAction={handleReset}
+            title="No matching workers"
+            description="Adjust the verification tab or search query to locate worker profiles."
           />
         }
       />
@@ -293,17 +230,17 @@ export default function AdminWorkersPage() {
         worker={selectedWorker}
         isOpen={Boolean(selectedWorker)}
         onClose={() => setSelectedWorker(null)}
-        onOpenVerificationAction={(worker, actionType) =>
-          setVerificationAction({ worker, actionType })
+        onOpenVerificationAction={(worker, type) =>
+          setVerificationState({ worker, type })
         }
       />
 
       <VerificationModal
-        isOpen={Boolean(verificationAction)}
-        onClose={() => setVerificationAction(null)}
-        worker={verificationAction?.worker}
-        actionType={verificationAction?.actionType}
-        onSubmit={handleVerificationSubmit}
+        isOpen={Boolean(verificationState.worker)}
+        onClose={() => setVerificationState({ worker: null, type: 'approve' })}
+        worker={verificationState.worker}
+        actionType={verificationState.type}
+        onSubmit={moderateWorker}
       />
     </div>
   );

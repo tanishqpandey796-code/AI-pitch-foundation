@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Button, Input, Modal, Select } from '@/components/common';
-import { CATEGORY_ICON_OPTIONS, CATEGORY_ICONS } from '@/data/admin/categories';
+import { CATEGORY_ICON_OPTIONS, getCategoryIcon } from '@/utils/categoryIcons';
 
 const STATUS_OPTIONS = [
-  { value: 'Active', label: 'Active' },
-  { value: 'Inactive', label: 'Inactive' },
+  { value: 'true', label: 'Active' },
+  { value: 'false', label: 'Inactive' },
 ];
 
-/**
- * Add / Edit Service Category modal with live icon preview and validation.
- */
 export default function CategoryFormModal({
   isOpen,
   onClose,
@@ -21,33 +18,43 @@ export default function CategoryFormModal({
 
   const [form, setForm] = useState({
     name: '',
-    iconKey: 'Wrench',
+    iconKey: 'wrench',
     description: '',
-    status: 'Active',
+    startingPrice: '500',
+    popularTagsText: '',
+    isActive: true,
   });
   const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setErrors({});
+    setSubmitting(false);
     if (initialCategory) {
       setForm({
-        name: initialCategory.name,
-        iconKey: initialCategory.iconKey || 'Wrench',
-        description: initialCategory.description,
-        status: initialCategory.status,
+        name: initialCategory.name || '',
+        iconKey: initialCategory.iconKey || 'wrench',
+        description: initialCategory.description || '',
+        startingPrice: String(initialCategory.startingPrice ?? 500),
+        popularTagsText: Array.isArray(initialCategory.popularTags)
+          ? initialCategory.popularTags.join(', ')
+          : '',
+        isActive: initialCategory.isActive !== false,
       });
     } else {
       setForm({
         name: '',
-        iconKey: 'Wrench',
+        iconKey: 'wrench',
         description: '',
-        status: 'Active',
+        startingPrice: '500',
+        popularTagsText: '',
+        isActive: true,
       });
     }
   }, [isOpen, initialCategory]);
 
-  const PreviewIcon = CATEGORY_ICONS[form.iconKey] || CATEGORY_ICONS.Wrench;
+  const PreviewIcon = getCategoryIcon(form.iconKey);
 
   const validate = () => {
     const next = {};
@@ -58,7 +65,7 @@ export default function CategoryFormModal({
       const duplicate = existingCategories.some(
         (cat) =>
           cat.name.toLowerCase() === trimmedName.toLowerCase() &&
-          cat.id !== initialCategory?.id
+          cat._id !== initialCategory?._id
       );
       if (duplicate) {
         next.name = 'A category with this name already exists.';
@@ -67,15 +74,41 @@ export default function CategoryFormModal({
     if (!form.description.trim()) {
       next.description = 'Description is required.';
     }
+    const priceNum = Number(form.startingPrice);
+    if (Number.isNaN(priceNum) || priceNum < 0) {
+      next.startingPrice = 'Starting price must be 0 or greater.';
+    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (!validate()) return;
-    onSave?.(form);
-    onClose?.();
+    setSubmitting(true);
+    try {
+      const popularTags = form.popularTagsText
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      await onSave?.({
+        name: form.name.trim(),
+        iconKey: form.iconKey,
+        description: form.description.trim(),
+        startingPrice: Number(form.startingPrice) || 0,
+        popularTags,
+        isActive: Boolean(form.isActive),
+      });
+      onClose?.();
+    } catch (err) {
+      setErrors((e) => ({
+        ...e,
+        submit: err?.message || 'Failed to save category.',
+      }));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -83,7 +116,7 @@ export default function CategoryFormModal({
       isOpen={isOpen}
       onClose={onClose}
       title={isEditing ? 'Edit Service Category' : 'Add Service Category'}
-      description="Configure category metadata in local mock state."
+      description="Create or update a platform service category."
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -103,65 +136,72 @@ export default function CategoryFormModal({
 
         <Input
           label="Category Name"
-          placeholder="e.g. Pest Control"
           value={form.name}
+          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
           error={errors.name}
-          onChange={(event) =>
-            setForm((prev) => ({ ...prev, name: event.target.value }))
-          }
-          required
+          placeholder="e.g., Electrical & Wiring"
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
-            label="Category Icon"
+            label="Icon"
             options={CATEGORY_ICON_OPTIONS}
             value={form.iconKey}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, iconKey: event.target.value }))
-            }
+            onChange={(e) => setForm((f) => ({ ...f, iconKey: e.target.value }))}
           />
           <Select
-            label="Category Status"
+            label="Visibility Status"
             options={STATUS_OPTIONS}
-            value={form.status}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, status: event.target.value }))
+            value={String(form.isActive)}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, isActive: e.target.value === 'true' }))
             }
           />
         </div>
 
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input
+            label="Starting Price (Rs.)"
+            type="number"
+            min="0"
+            value={form.startingPrice}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, startingPrice: e.target.value }))
+            }
+            error={errors.startingPrice}
+          />
+          <Input
+            label="Popular Tags (comma-separated)"
+            value={form.popularTagsText}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, popularTagsText: e.target.value }))
+            }
+            placeholder="Repair, Installation, Inspection"
+          />
+        </div>
+
         <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="category-desc"
-            className="text-sm font-medium text-ink"
-          >
-            Description
-            <span className="ml-1 text-error" aria-hidden="true">
-              *
-            </span>
-          </label>
+          <label className="text-sm font-medium text-ink">Description</label>
           <textarea
-            id="category-desc"
             rows={3}
             value={form.description}
-            onChange={(event) =>
-              setForm((prev) => ({ ...prev, description: event.target.value }))
-            }
-            placeholder="Describe the services included in this category..."
-            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+            placeholder="Describe what services fall under this category..."
+            className="w-full rounded-lg border border-border px-3.5 py-2 text-sm text-ink focus:border-primary focus:outline-none"
           />
           {errors.description && (
             <p className="text-xs text-error">{errors.description}</p>
           )}
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-border pt-4">
-          <Button variant="outline" onClick={onClose}>
+        {errors.submit && <p className="text-xs text-error">{errors.submit}</p>}
+
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary">
-            {isEditing ? 'Save Category' : 'Create Category'}
+          <Button type="submit" disabled={submitting}>
+            {submitting ? 'Saving...' : isEditing ? 'Save Category' : 'Create Category'}
           </Button>
         </div>
       </form>

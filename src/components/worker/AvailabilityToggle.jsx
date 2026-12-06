@@ -1,11 +1,9 @@
 import { cn } from '@/utils/cn';
 
-/**
- * Accessible Online / Offline availability switch for WorkerLayout, Dashboard, and Profile.
- */
 export default function AvailabilityToggle({
   isAvailable,
   onToggle,
+  disabled = false,
   compact = false,
   className,
 }) {
@@ -14,10 +12,11 @@ export default function AvailabilityToggle({
       type="button"
       role="switch"
       aria-checked={isAvailable}
+      disabled={disabled}
       aria-label={`Worker availability: ${isAvailable ? 'Available' : 'Unavailable'}`}
       onClick={onToggle}
       className={cn(
-        'inline-flex min-h-[40px] items-center gap-2.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
+        'inline-flex min-h-[40px] items-center gap-2.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50',
         isAvailable
           ? 'border-success/30 bg-success-light text-success hover:bg-success-light/80'
           : 'border-border bg-background text-ink-secondary hover:text-ink',

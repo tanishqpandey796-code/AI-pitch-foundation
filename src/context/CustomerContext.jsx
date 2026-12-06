@@ -1,36 +1,94 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
-  INITIAL_BOOKINGS,
-  INITIAL_CUSTOMER_PROFILE,
-  INITIAL_NOTIFICATIONS,
-  MOCK_WORKERS,
-} from '@/data/customerMockData';
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/services/api';
+import * as customerApi from '@/services/customerService';
+import * as addressApi from '@/services/addressService';
+import * as categoryApi from '@/services/categoryService';
+import * as workerApi from '@/services/workerService';
+import * as bookingApi from '@/services/bookingService';
+import * as reviewApi from '@/services/reviewService';
 
 const CustomerContext = createContext(null);
 
+export const DEFAULT_SERVICE_AREAS = [
+  'All Areas',
+  'Downtown & Midtown',
+  'Westside District',
+  'Northgate Area',
+  'Oakwood & Eastside',
+  'Harborview',
+];
+
 /**
- * Local UI state provider for the Customer portal (mock data only; no backend APIs).
+ * Customer Portal state backed exclusively by real backend APIs.
  */
 export function CustomerProvider({ children }) {
-  const [selectedLocation, setSelectedLocation] = useState(
-    INITIAL_CUSTOMER_PROFILE.defaultLocation
-  );
-  const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
-  const [profile, setProfile] = useState(INITIAL_CUSTOMER_PROFILE);
+  const { user, setUser } = useAuth();
+
+  const [selectedLocation, setSelectedLocation] = useState('All Areas');
+  const [profile, setProfile] = useState(user);
+  const [addresses, setAddresses] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [workers, setWorkers] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const [bookingModal, setBookingModal] = useState({
     isOpen: false,
-    category: '',
+    categoryId: '',
     serviceTitle: '',
     workerId: '',
   });
 
+  const loadCustomerData = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [
+        profileData,
+        addressList,
+        categoryList,
+        workerResult,
+        bookingResult,
+      ] = await Promise.all([
+        customerApi.getCustomerProfile(),
+        addressApi.listAddresses(),
+        categoryApi.listCategories(),
+        workerApi.searchWorkers({ limit: 50 }),
+        bookingApi.listBookings({ limit: 50 }),
+      ]);
+
+      setProfile(profileData);
+      setAddresses(addressList);
+      setCategories(categoryList);
+      setWorkers(workerResult.items);
+      setBookings(bookingResult.items);
+    } catch (err) {
+      setError(
+        getApiErrorMessage(err, 'Unable to load customer dashboard data.')
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCustomerData();
+  }, [loadCustomerData]);
+
   const openBookingModal = useCallback(
-    ({ category = '', serviceTitle = '', workerId = '' } = {}) => {
+    ({ categoryId = '', serviceTitle = '', workerId = '' } = {}) => {
       setBookingModal({
         isOpen: true,
-        category,
+        categoryId,
         serviceTitle,
         workerId,
       });
@@ -43,135 +101,88 @@ export function CustomerProvider({ children }) {
   }, []);
 
   const createBooking = useCallback(
-    ({ serviceTitle, category, workerId, date, timeSlot, address, notes }) => {
-      const matchedWorker =
-        MOCK_WORKERS.find((w) => w.id === workerId) ||
-        MOCK_WORKERS.find((w) => w.category === category) ||
-        MOCK_WORKERS[0];
-
-      const newId = `BK-${2042 + bookings.length}`;
-      const newBooking = {
-        id: newId,
-        serviceTitle: serviceTitle || `${category} Visit`,
-        category: category || matchedWorker.category,
-        workerId: matchedWorker.id,
-        workerName: matchedWorker.name,
-        workerProfession: matchedWorker.profession,
-        date,
-        timeSlot,
-        address,
-        location: selectedLocation,
-        status: 'Pending',
-        priceEstimate: matchedWorker.startingPrice,
-        notes,
-      };
-
-      setBookings((prev) => [newBooking, ...prev]);
-      setNotifications((prev) => [
-        {
-          id: `notif-${Date.now()}`,
-          title: `Booking ${newId} Requested`,
-          message: `Sent directly to ${matchedWorker.name} for ${date} (${timeSlot}).`,
-          time: 'Just now',
-          unread: true,
-        },
-        ...prev,
-      ]);
-
-      return newBooking;
+    async (payload) => {
+      const created = await bookingApi.createBooking(payload);
+      const bookingResult = await bookingApi.listBookings({ limit: 50 });
+      setBookings(bookingResult.items);
+      return created;
     },
-    [bookings.length, selectedLocation]
+    []
   );
 
-  const cancelBooking = useCallback((bookingId) => {
-    setBookings((prev) =>
-      prev.map((item) =>
-        item.id === bookingId ? { ...item, status: 'Cancelled' } : item
-      )
-    );
+  const confirmBooking = useCallback(async (bookingId) => {
+    await bookingApi.confirmBooking(bookingId);
+    const bookingResult = await bookingApi.listBookings({ limit: 50 });
+    setBookings(bookingResult.items);
   }, []);
 
-  const rescheduleBooking = useCallback((bookingId, date, timeSlot) => {
-    setBookings((prev) =>
-      prev.map((item) =>
-        item.id === bookingId
-          ? { ...item, date, timeSlot, status: 'Pending' }
-          : item
-      )
-    );
+  const cancelBooking = useCallback(async (bookingId, reason) => {
+    await bookingApi.cancelBooking(bookingId, reason);
+    const bookingResult = await bookingApi.listBookings({ limit: 50 });
+    setBookings(bookingResult.items);
   }, []);
 
-  const submitReview = useCallback((bookingId, { rating, comment }) => {
-    setBookings((prev) =>
-      prev.map((item) =>
-        item.id === bookingId && item.status === 'Completed'
-          ? {
-              ...item,
-              review: {
-                rating: Number(rating),
-                comment: (comment || '').trim(),
-                date: '2026-12-06',
-              },
-            }
-          : item
-      )
-    );
-  }, []);
-
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  }, []);
-
-  const markNotificationRead = useCallback((id) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, unread: false } : n))
-    );
-  }, []);
-
-  const updateProfile = useCallback((updates) => {
-    setProfile((prev) => ({ ...prev, ...updates }));
-    if (updates.defaultLocation) {
-      setSelectedLocation(updates.defaultLocation);
-    }
-  }, []);
-
-  const addAddress = useCallback((newAddress) => {
-    setProfile((prev) => {
-      const nextAddresses = newAddress.isDefault
-        ? prev.addresses.map((a) => ({ ...a, isDefault: false }))
-        : prev.addresses;
-      return {
-        ...prev,
-        addresses: [
-          ...nextAddresses,
-          { ...newAddress, id: `addr-${Date.now()}` },
-        ],
-      };
+  const submitReview = useCallback(async (bookingId, { rating, comment }) => {
+    const review = await reviewApi.createReview({
+      bookingId,
+      rating: Number(rating),
+      comment,
     });
+    const [bookingResult, workerResult] = await Promise.all([
+      bookingApi.listBookings({ limit: 50 }),
+      workerApi.searchWorkers({ limit: 50 }),
+    ]);
+    setBookings(bookingResult.items);
+    setWorkers(workerResult.items);
+    return review;
   }, []);
 
-  const removeAddress = useCallback((addressId) => {
-    setProfile((prev) => ({
-      ...prev,
-      addresses: prev.addresses.filter((a) => a.id !== addressId),
-    }));
+  const updateProfile = useCallback(
+    async (updates) => {
+      const updated = await customerApi.updateCustomerProfile(updates);
+      setProfile(updated);
+      setUser(updated);
+      return updated;
+    },
+    [setUser]
+  );
+
+  const addAddress = useCallback(async (newAddress) => {
+    await addressApi.createAddress(newAddress);
+    const addressList = await addressApi.listAddresses();
+    setAddresses(addressList);
+  }, []);
+
+  const editAddress = useCallback(async (id, payload) => {
+    await addressApi.updateAddress(id, payload);
+    const addressList = await addressApi.listAddresses();
+    setAddresses(addressList);
+  }, []);
+
+  const removeAddress = useCallback(async (addressId) => {
+    await addressApi.deleteAddress(addressId);
+    setAddresses((prev) => prev.filter((a) => a._id !== addressId));
   }, []);
 
   const value = useMemo(
     () => ({
       selectedLocation,
       setSelectedLocation,
-      bookings,
-      createBooking,
-      cancelBooking,
-      rescheduleBooking,
-      submitReview,
-      notifications,
-      markAllNotificationsRead,
-      markNotificationRead,
       profile,
+      addresses,
+      categories,
+      workers,
+      bookings,
+      loading,
+      error,
+      reloadCustomerData: loadCustomerData,
+      createBooking,
+      confirmBooking,
+      cancelBooking,
+      submitReview,
       updateProfile,
       addAddress,
+      editAddress,
       removeAddress,
       bookingModal,
       openBookingModal,
@@ -179,17 +190,21 @@ export function CustomerProvider({ children }) {
     }),
     [
       selectedLocation,
-      bookings,
-      createBooking,
-      cancelBooking,
-      rescheduleBooking,
-      submitReview,
-      notifications,
-      markAllNotificationsRead,
-      markNotificationRead,
       profile,
+      addresses,
+      categories,
+      workers,
+      bookings,
+      loading,
+      error,
+      loadCustomerData,
+      createBooking,
+      confirmBooking,
+      cancelBooking,
+      submitReview,
       updateProfile,
       addAddress,
+      editAddress,
       removeAddress,
       bookingModal,
       openBookingModal,

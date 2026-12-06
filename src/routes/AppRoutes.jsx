@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 
+import { ProtectedRoute, RoleBasedRoute } from '@/components/common';
 import CustomerLayout from '@/layouts/CustomerLayout';
 import WorkerLayout from '@/layouts/WorkerLayout';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -29,7 +30,7 @@ import AdminCategoriesPage from '@/pages/admin/AdminCategoriesPage';
 import AdminReportsPage from '@/pages/admin/AdminReportsPage';
 
 /**
- * Centralized application route table separated by Public, Customer, Worker, and Admin areas.
+ * Centralized application route table protected by real JWT auth & role guards.
  */
 export default function AppRoutes() {
   return (
@@ -39,8 +40,17 @@ export default function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
-      {/* Customer Routes */}
-      <Route path="/customer" element={<CustomerLayout />}>
+      {/* Customer Protected Routes */}
+      <Route
+        path="/customer"
+        element={
+          <ProtectedRoute>
+            <RoleBasedRoute allowedRoles={['customer']}>
+              <CustomerLayout />
+            </RoleBasedRoute>
+          </ProtectedRoute>
+        }
+      >
         <Route index element={<Navigate to="/customer/dashboard" replace />} />
         <Route path="dashboard" element={<CustomerDashboardPage />} />
         <Route path="services" element={<CustomerServicesPage />} />
@@ -49,8 +59,17 @@ export default function AppRoutes() {
         <Route path="profile" element={<CustomerProfilePage />} />
       </Route>
 
-      {/* Worker Routes */}
-      <Route path="/worker" element={<WorkerLayout />}>
+      {/* Worker Protected Routes */}
+      <Route
+        path="/worker"
+        element={
+          <ProtectedRoute>
+            <RoleBasedRoute allowedRoles={['worker']}>
+              <WorkerLayout />
+            </RoleBasedRoute>
+          </ProtectedRoute>
+        }
+      >
         <Route index element={<Navigate to="/worker/dashboard" replace />} />
         <Route path="dashboard" element={<WorkerDashboardPage />} />
         <Route path="requests" element={<WorkerRequestsPage />} />
@@ -59,8 +78,17 @@ export default function AppRoutes() {
         <Route path="profile" element={<WorkerProfilePage />} />
       </Route>
 
-      {/* Admin Routes */}
-      <Route path="/admin" element={<AdminLayout />}>
+      {/* Admin Protected Routes */}
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute>
+            <RoleBasedRoute allowedRoles={['admin']}>
+              <AdminLayout />
+            </RoleBasedRoute>
+          </ProtectedRoute>
+        }
+      >
         <Route index element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="dashboard" element={<AdminDashboardPage />} />
         <Route path="customers" element={<AdminCustomersPage />} />

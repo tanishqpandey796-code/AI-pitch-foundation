@@ -10,8 +10,9 @@ import {
   Info,
   AlertCircle,
   X,
+  RefreshCw,
 } from 'lucide-react';
-import { Sidebar, TopNav, ResponsiveNav } from '@/components/common';
+import { Sidebar, TopNav, ResponsiveNav, Button } from '@/components/common';
 import {
   AvailabilityToggle,
   WorkerNotificationMenu,
@@ -32,8 +33,15 @@ const WORKER_NAV_ITEMS = [
 
 function WorkerLayoutShell() {
   const mobileMenu = useDisclosure(false);
-  const { isAvailable, toggleAvailability, feedback, dismissFeedback } =
-    useWorker();
+  const {
+    profile,
+    isAvailable,
+    toggleAvailability,
+    feedback,
+    dismissFeedback,
+    error,
+    reloadWorkerData,
+  } = useWorker();
 
   const sidebarFooter = (
     <Link
@@ -49,6 +57,7 @@ function WorkerLayoutShell() {
     <div className="flex items-center gap-2 sm:gap-2.5">
       <AvailabilityToggle
         isAvailable={isAvailable}
+        disabled={!profile}
         onToggle={toggleAvailability}
         compact
       />
@@ -93,6 +102,19 @@ function WorkerLayoutShell() {
         />
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-8">
+          {error && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/25 bg-error-light px-4 py-3 text-xs sm:text-sm text-error">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="font-medium">{error}</span>
+              </div>
+              <Button variant="outline" size="sm" onClick={reloadWorkerData}>
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                Retry
+              </Button>
+            </div>
+          )}
+
           {feedback && (
             <div
               role="status"
@@ -130,9 +152,6 @@ function WorkerLayoutShell() {
   );
 }
 
-/**
- * Dedicated application layout for the Worker (Service Professional) portal.
- */
 export default function WorkerLayout() {
   return (
     <WorkerProvider>

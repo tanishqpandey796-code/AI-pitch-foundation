@@ -7,9 +7,6 @@ const QUICK_REASONS = [
   'Task requires specialized tools not available',
 ];
 
-/**
- * Confirmation modal requiring a reason when rejecting a request or cancelling a booking.
- */
 export default function RejectionModal({
   isOpen,
   onClose,
@@ -19,11 +16,13 @@ export default function RejectionModal({
 }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setReason('');
       setError('');
+      setSubmitting(false);
     }
   }, [isOpen, target]);
 
@@ -33,14 +32,22 @@ export default function RejectionModal({
   const title = isCancelMode ? 'Cancel Booking' : 'Reject Booking Request';
   const actionLabel = isCancelMode ? 'Confirm Cancellation' : 'Confirm Rejection';
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!reason.trim()) {
-      setError('Please enter a short reason before confirming.');
+    const trimmed = reason.trim();
+    if (trimmed.length < 3) {
+      setError('Please enter at least 3 characters before confirming.');
       return;
     }
-    onConfirm?.(target.id, reason.trim());
-    onClose?.();
+    setSubmitting(true);
+    try {
+      await onConfirm?.(target._id, trimmed);
+      onClose?.();
+    } catch (err) {
+      setError(err?.message || 'Action failed. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -48,7 +55,7 @@ export default function RejectionModal({
       isOpen={isOpen}
       onClose={onClose}
       title={title}
-      description={`${target.id} — ${target.serviceTitle} (${target.customerName})`}
+      description={`${target.bookingCode} — ${target.serviceTitle} (${target.customer?.name || 'Customer'})`}
       size="sm"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -95,11 +102,11 @@ export default function RejectionModal({
         </div>
 
         <div className="flex justify-end gap-2.5 border-t border-border pt-4">
-          <Button variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}>
             Keep {isCancelMode ? 'Booking' : 'Request'}
           </Button>
-          <Button type="submit" variant="danger">
-            {actionLabel}
+          <Button type="submit" variant="danger" disabled={submitting}>
+            {submitting ? 'Submitting...' : actionLabel}
           </Button>
         </div>
       </form>

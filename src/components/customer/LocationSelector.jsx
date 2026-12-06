@@ -1,13 +1,22 @@
 import { MapPin, ChevronDown } from 'lucide-react';
-import { SERVICE_LOCATIONS } from '@/data/customerMockData';
-import { useCustomer } from '@/context/CustomerContext';
+import {
+  DEFAULT_SERVICE_AREAS,
+  useCustomer,
+} from '@/context/CustomerContext';
 import { cn } from '@/utils/cn';
 
 /**
- * Compact area selector bound to CustomerContext selectedLocation.
+ * Compact service area selector bound to CustomerContext selectedLocation.
  */
 export default function LocationSelector({ className, compact = false }) {
-  const { selectedLocation, setSelectedLocation } = useCustomer();
+  const { selectedLocation, setSelectedLocation, addresses } = useCustomer();
+
+  const areaOptions = Array.from(
+    new Set([
+      ...DEFAULT_SERVICE_AREAS,
+      ...addresses.map((a) => a.area).filter(Boolean),
+    ])
+  );
 
   return (
     <div className={cn('relative inline-flex items-center', className)}>
@@ -27,9 +36,9 @@ export default function LocationSelector({ className, compact = false }) {
             : 'min-h-[44px] w-full py-2 pl-9 pr-9'
         )}
       >
-        {SERVICE_LOCATIONS.map((loc) => (
-          <option key={loc.value} value={loc.value}>
-            {loc.label}
+        {areaOptions.map((loc) => (
+          <option key={loc} value={loc}>
+            {loc}
           </option>
         ))}
       </select>

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { Button, Card, Badge } from '@/components/common';
+import { getRoleHomePath, useAuth } from '@/context/AuthContext';
 
 const PORTAL_CARDS = [
   {
@@ -52,6 +53,8 @@ const HIGHLIGHTS = [
  * Public landing page introducing the direct local services platform.
  */
 export default function HomePage() {
+  const { isAuthenticated, user, logout } = useAuth();
+
   return (
     <div className="min-h-screen bg-background text-ink">
       <header className="border-b border-border bg-surface">
@@ -66,12 +69,30 @@ export default function HomePage() {
           </Link>
 
           <div className="flex items-center gap-2.5">
-            <Button as={Link} to="/login" variant="ghost" size="sm">
-              Sign In
-            </Button>
-            <Button as={Link} to="/register" variant="primary" size="sm">
-              Get Started
-            </Button>
+            {isAuthenticated && user ? (
+              <>
+                <Button
+                  as={Link}
+                  to={getRoleHomePath(user.role)}
+                  variant="primary"
+                  size="sm"
+                >
+                  Open {user.role} Portal
+                </Button>
+                <Button variant="ghost" size="sm" onClick={logout}>
+                  Sign Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button as={Link} to="/login" variant="ghost" size="sm">
+                  Sign In
+                </Button>
+                <Button as={Link} to="/register" variant="primary" size="sm">
+                  Get Started
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </header>

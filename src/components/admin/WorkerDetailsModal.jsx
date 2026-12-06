@@ -1,6 +1,5 @@
 import {
   Briefcase,
-  FileText,
   Info,
   Mail,
   MapPin,
@@ -8,13 +7,9 @@ import {
   Star,
 } from 'lucide-react';
 import { Badge, Button, Modal } from '@/components/common';
+import { buildInitialsAvatar } from '@/utils/avatars';
 import StatusBadge from './StatusBadge';
 
-/**
- * Comprehensive worker inspection modal: personal & professional info, skills,
- * pricing, service areas, portfolio preview, document preview placeholders,
- * verification history, and verification action triggers.
- */
 export default function WorkerDetailsModal({
   worker,
   isOpen,
@@ -23,21 +18,25 @@ export default function WorkerDetailsModal({
 }) {
   if (!worker) return null;
 
-  const isSuspended = worker.accountStatus === 'Suspended';
+  const user = worker.user || {};
+  const isSuspended = user.accountStatus === 'suspended';
+  const isVerified = worker.verificationStatus === 'verified';
+  const avatarUrl =
+    user.avatarUrl || buildInitialsAvatar(user.name || 'Worker', '#E6F8F6', '#0D9488');
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`${worker.name} (${worker.id})`}
-      description={`${worker.profession} • Demo worker profile & credential inspection`}
+      title={user.name || 'Worker Profile'}
+      description={`${worker.profession} • Worker verification & profile inspection`}
       size="lg"
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          {worker.verificationStatus !== 'Verified' && (
+          {!isVerified && (
             <Button
               variant="primary"
               onClick={() => {
@@ -48,7 +47,8 @@ export default function WorkerDetailsModal({
               Approve Worker
             </Button>
           )}
-          {worker.verificationStatus === 'Pending Verification' && (
+          {(worker.verificationStatus === 'pending' ||
+            worker.verificationStatus === 'documents_requested') && (
             <>
               <Button
                 variant="outline"
@@ -96,159 +96,88 @@ export default function WorkerDetailsModal({
       }
     >
       <div className="space-y-5">
-        {/* Header Summary */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <img
-            src={worker.photo}
-            alt={worker.name}
+            src={avatarUrl}
+            alt={user.name || 'Worker'}
             className="h-16 w-16 shrink-0 rounded-xl border border-border object-cover"
           />
-          <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-semibold text-ink">
+                {user.name || 'Worker'}
+              </h3>
               <StatusBadge status={worker.verificationStatus} />
-              <StatusBadge status={worker.accountStatus} />
-              <Badge variant="neutral">Joined {worker.joinedDate}</Badge>
+              <StatusBadge status={user.accountStatus || 'active'} />
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-secondary">
-              <span className="inline-flex items-center gap-1 font-semibold text-ink">
-                <Star
-                  className="h-3.5 w-3.5 fill-amber-400 text-amber-400"
-                  aria-hidden="true"
-                />
-                {worker.rating.toFixed(1)}
-              </span>
+            <p className="mt-1 text-xs text-ink-secondary">
+              {worker.profession} &middot; {worker.experienceYears || 0} yrs experience &middot;{' '}
               <span className="inline-flex items-center gap-1">
-                <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
-                {worker.experienceYears} yrs exp &middot; {worker.completedJobs}{' '}
-                jobs
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                {Number(worker.rating || 0).toFixed(1)} ({worker.reviewsCount || 0})
               </span>
-              <span>Starting from ${worker.startingPrice}/visit</span>
-            </div>
+            </p>
           </div>
         </div>
 
-        {/* Personal & Contact Info */}
         <div className="grid gap-3 rounded-xl border border-border bg-background p-4 text-xs sm:grid-cols-2">
           <span className="inline-flex items-center gap-2 text-ink-secondary">
-            <Mail className="h-4 w-4 text-primary" aria-hidden="true" />
-            {worker.email}
+            <Mail className="h-4 w-4 text-primary" />
+            <span className="truncate">{user.email}</span>
           </span>
           <span className="inline-flex items-center gap-2 text-ink-secondary">
-            <Phone className="h-4 w-4 text-secondary" aria-hidden="true" />
-            {worker.phone}
+            <Phone className="h-4 w-4 text-secondary" />
+            <span>{user.phone || 'N/A'}</span>
           </span>
           <span className="inline-flex items-center gap-2 text-ink-secondary">
-            <MapPin className="h-4 w-4 text-secondary" aria-hidden="true" />
-            Primary: <strong className="text-ink">{worker.serviceLocation}</strong>
+            <MapPin className="h-4 w-4 text-secondary" />
+            <span>{worker.locationLabel || worker.serviceAreas?.join(', ') || 'No areas set'}</span>
           </span>
-          <span className="text-ink-secondary">
-            Areas: <strong className="text-ink">{worker.serviceAreas.join(', ')}</strong>
+          <span className="inline-flex items-center gap-2 text-ink-secondary">
+            <Briefcase className="h-4 w-4 text-primary" />
+            <span>
+              Rs. {Number(worker.startingPrice ?? 0).toLocaleString()} ({worker.pricingType || 'starting'})
+            </span>
           </span>
         </div>
 
-        {/* Skills & Categories */}
-        <div className="grid gap-4 sm:grid-cols-2">
+        {worker.bio && (
+          <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+              Bio
+            </h4>
+            <p className="mt-1 text-sm text-ink">{worker.bio}</p>
+          </div>
+        )}
+
+        {Array.isArray(worker.skills) && worker.skills.length > 0 && (
           <div>
             <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
               Skills
             </h4>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {worker.skills.map((skill) => (
-                <Badge key={skill} variant="primary">
+                <Badge key={skill} variant="neutral">
                   {skill}
                 </Badge>
               ))}
             </div>
           </div>
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-              Service Categories
-            </h4>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {worker.serviceCategories.map((cat) => (
-                <Badge key={cat} variant="secondary">
-                  {cat}
-                </Badge>
-              ))}
-            </div>
-          </div>
-        </div>
+        )}
 
-        {/* Portfolio Preview */}
-        <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-            Portfolio Preview (Demo)
-          </h4>
-          {worker.portfolio?.length ? (
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
-              {worker.portfolio.map((item) => (
-                <div
-                  key={item.id}
-                  className="overflow-hidden rounded-lg border border-border bg-background"
-                >
-                  <img
-                    src={item.imageUrl}
-                    alt={item.title}
-                    className="h-28 w-full object-cover"
-                  />
-                  <p className="px-3 py-2 text-xs font-medium text-ink">
-                    {item.title}
-                  </p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-2 rounded-lg border border-dashed border-border p-3 text-xs text-ink-secondary">
-              No portfolio samples submitted yet.
-            </p>
-          )}
-        </div>
+        {worker.verificationReason && (
+          <div className="rounded-xl border border-border bg-background p-3 text-xs text-ink-secondary">
+            <strong className="text-ink">Latest Admin Note:</strong>{' '}
+            {worker.verificationReason}
+          </div>
+        )}
 
-        {/* Document Preview Placeholders */}
-        <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-            Document Placeholders (Demo Only)
-          </h4>
-          <div className="mt-2 space-y-2">
-            {worker.documents.map((doc) => (
-              <div
-                key={doc.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-xs"
-              >
-                <span className="inline-flex items-center gap-2 font-medium text-ink">
-                  <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
-                  {doc.name}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="text-ink-secondary">{doc.submittedAt}</span>
-                  <Badge variant="neutral">{doc.status}</Badge>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-2 flex items-start gap-2 rounded-lg border border-primary/20 bg-primary-light p-2.5 text-xs text-primary">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              Document placeholders are for UI demonstration only; no real
-              document verification or authenticity check is performed.
-            </span>
-          </div>
-        </div>
-
-        {/* Verification History */}
-        <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-            Verification History
-          </h4>
-          <div className="mt-2 space-y-2 border-l-2 border-border pl-3.5">
-            {worker.verificationHistory.map((entry, idx) => (
-              <div key={`${entry.date}-${idx}`} className="text-xs">
-                <span className="font-semibold text-ink">{entry.action}</span>{' '}
-                <span className="text-ink-secondary">({entry.date})</span>
-                <p className="text-ink-secondary">{entry.note}</p>
-              </div>
-            ))}
-          </div>
+        <div className="flex items-start gap-2 rounded-xl border border-border bg-background/60 p-3 text-xs text-ink-secondary">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <span>
+            Binary document file attachments are not enabled in this release; moderation
+            decisions update live verification status and audit notes in MongoDB.
+          </span>
         </div>
       </div>
     </Modal>

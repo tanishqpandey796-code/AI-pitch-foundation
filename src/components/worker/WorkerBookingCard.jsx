@@ -4,23 +4,23 @@ import { VALID_BOOKING_TRANSITIONS } from '@/context/WorkerContext';
 import BookingStatusBadge from './BookingStatusBadge';
 import CustomerInfoCard from './CustomerInfoCard';
 
-/**
- * Active/past worker booking card displaying customer info, schedule, price,
- * status badge, and valid state-transition actions.
- */
 export default function WorkerBookingCard({
   booking,
   onViewDetails,
   onMarkInProgress,
   onMarkCompleted,
   onCancel,
+  busy = false,
 }) {
   const allowedNext = VALID_BOOKING_TRANSITIONS[booking.status] || [];
-  const canStart = allowedNext.includes('In Progress');
-  const canComplete = allowedNext.includes('Completed');
-  const canCancel = allowedNext.includes('Cancelled');
+  const canStart = allowedNext.includes('IN_PROGRESS');
+  const canComplete = allowedNext.includes('COMPLETED');
+  const canCancel = allowedNext.includes('CANCELLED');
 
-  const displayPrice = booking.finalPrice ?? booking.estimatedPrice;
+  const displayPrice = booking.finalPrice ?? booking.estimatedPrice ?? 0;
+  const dateLabel = booking.scheduledDate
+    ? new Date(booking.scheduledDate).toLocaleDateString()
+    : 'TBD';
 
   return (
     <Card className="transition-shadow hover:shadow-elevated">
@@ -28,33 +28,36 @@ export default function WorkerBookingCard({
         <div className="min-w-0 flex-1 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold tracking-wide text-primary">
-              {booking.id}
+              {booking.bookingCode}
             </span>
             <BookingStatusBadge status={booking.status} />
-            <Badge variant="neutral">{booking.serviceCategory}</Badge>
+            {booking.category?.name && (
+              <Badge variant="neutral">{booking.category.name}</Badge>
+            )}
           </div>
 
           <div>
             <h2 className="text-base font-semibold text-ink">
               {booking.serviceTitle}
             </h2>
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-secondary">
-              {booking.description}
-            </p>
+            {booking.description && (
+              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-secondary">
+                {booking.description}
+              </p>
+            )}
           </div>
 
           <CustomerInfoCard
-            name={booking.customerName}
-            photo={booking.customerPhoto}
-            location={booking.customerLocation}
-            address={booking.address}
-            phoneMask={booking.customerPhoneMask}
+            name={booking.customer?.name || 'Customer'}
+            photo={booking.customer?.avatarUrl}
+            address={booking.serviceAddress}
+            phone={booking.customer?.phone}
           />
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-ink-secondary">
             <span className="inline-flex items-center gap-1.5 font-medium text-ink">
               <Calendar className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              {booking.date}
+              {dateLabel}
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium text-ink">
               <Clock className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
@@ -62,9 +65,16 @@ export default function WorkerBookingCard({
             </span>
           </div>
 
-          {booking.status === 'Cancelled' && booking.cancellationReason && (
+          {booking.status === 'ACCEPTED' && (
+            <p className="rounded-lg border border-secondary/30 bg-teal-50 px-3 py-2 text-xs text-[#0F766E]">
+              Waiting for customer confirmation before starting the job.
+            </p>
+          )}
+
+          {(booking.cancellationReason || booking.rejectionReason) && (
             <p className="rounded-lg border border-error/20 bg-error-light px-3 py-2 text-xs text-error">
-              Cancellation reason: {booking.cancellationReason}
+              {booking.rejectionReason ? 'Rejection reason: ' : 'Cancellation reason: '}
+              {booking.rejectionReason || booking.cancellationReason}
             </p>
           )}
         </div>
@@ -72,9 +82,11 @@ export default function WorkerBookingCard({
         <div className="flex shrink-0 flex-col gap-3 border-t border-border pt-4 lg:items-end lg:border-t-0 lg:pt-0">
           <div className="flex items-baseline justify-between lg:block lg:text-right">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
-              {booking.finalPrice ? 'Final Price' : 'Estimated Price'}
+              {booking.finalPrice != null ? 'Final Price' : 'Estimated Price'}
             </p>
-            <p className="text-xl font-bold text-ink">${displayPrice}</p>
+            <p className="text-xl font-bold text-ink">
+              Rs. {Number(displayPrice).toLocaleString()}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -91,9 +103,10 @@ export default function WorkerBookingCard({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => onMarkInProgress?.(booking.id)}
+                disabled={busy}
+                onClick={() => onMarkInProgress?.(booking._id)}
               >
-                Mark as In Progress
+                {busy ? 'Starting...' : 'Start Job'}
               </Button>
             )}
 
@@ -101,9 +114,10 @@ export default function WorkerBookingCard({
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => onMarkCompleted?.(booking.id)}
+                disabled={busy}
+                onClick={() => onMarkCompleted?.(booking._id)}
               >
-                Mark as Completed
+                {busy ? 'Completing...' : 'Mark Completed'}
               </Button>
             )}
 
@@ -111,6 +125,7 @@ export default function WorkerBookingCard({
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={busy}
                 className="text-error hover:bg-error-light hover:text-error"
                 onClick={() => onCancel?.(booking)}
               >

@@ -1,404 +1,459 @@
-import { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  Bell,
+  CheckCircle2,
   MapPin,
   Plus,
+  RefreshCw,
   Trash2,
-  CheckCircle2,
   User,
-  Mail,
-  Phone,
 } from 'lucide-react';
-import {
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  Input,
-  Modal,
-  PageHeader,
-  Select,
-} from '@/components/common';
-import { SERVICE_LOCATIONS } from '@/data/customerMockData';
-import { useCustomer } from '@/context/CustomerContext';
-import { useDisclosure } from '@/hooks/useDisclosure';
+import { useCustomer } from '../../context/CustomerContext';
+import { useAuth } from '../../context/AuthContext';
+import { getApiErrorMessage } from '../../services/api';
+import { buildInitialsAvatar } from '../../utils/avatars';
+import { Badge, Button, Card, EmptyState, LoadingSpinner, Modal } from '../../components/common';
 
-/**
- * Customer Profile page: personal info, saved service addresses, and preferences.
- */
+const EMPTY_ADDRESS = {
+  label: 'Home',
+  street: '',
+  area: '',
+  city: '',
+  postalCode: '',
+  isDefault: false,
+};
+
 export default function CustomerProfilePage() {
-  const { profile, updateProfile, addAddress, removeAddress } = useCustomer();
+  const { user } = useAuth();
+  const {
+    profile,
+    addresses,
+    loading,
+    error,
+    reloadCustomerData,
+    updateProfile,
+    addAddress,
+    editAddress,
+    removeAddress,
+  } = useCustomer();
 
-  const [formState, setFormState] = useState({
-    fullName: profile.fullName,
-    email: profile.email,
-    phone: profile.phone,
-    defaultLocation: profile.defaultLocation,
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const [addressForm, setAddressForm] = useState(EMPTY_ADDRESS);
+  const [savingAddress, setSavingAddress] = useState(false);
+  const [busyAddressId, setBusyAddressId] = useState('');
+
+  const [alertPreviews, setAlertPreviews] = useState({
+    bookingUpdates: true,
+    promotions: false,
   });
-  const [savedMessage, setSavedMessage] = useState('');
-  const [profileErrors, setProfileErrors] = useState({});
 
-  const addressModal = useDisclosure(false);
-  const [newAddress, setNewAddress] = useState({
-    label: '',
-    street: '',
-    area: SERVICE_LOCATIONS[0].value,
-    isDefault: false,
-  });
-  const [addressErrors, setAddressErrors] = useState({});
+  const [successMsg, setSuccessMsg] = useState('');
+  const [actionError, setActionError] = useState('');
 
-  const handleProfileSave = (event) => {
-    event.preventDefault();
-    const nextErrors = {};
-    if (!formState.fullName.trim()) {
-      nextErrors.fullName = 'Full name is required.';
-    }
-    if (
-      !formState.email.trim() ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formState.email)
-    ) {
-      nextErrors.email = 'Enter a valid email address.';
-    }
-    if (!formState.phone.trim() || formState.phone.trim().length < 7) {
-      nextErrors.phone = 'Enter a valid phone number.';
-    }
-    setProfileErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+  const effectiveProfile = profile || user;
 
-    updateProfile({
-      ...formState,
-      fullName: formState.fullName.trim(),
-      email: formState.email.trim(),
-      phone: formState.phone.trim(),
-    });
-    setSavedMessage('Profile details updated in local session.');
+  useEffect(() => {
+    if (effectiveProfile) {
+      setName(effectiveProfile.name || '');
+      setPhone(effectiveProfile.phone || '');
+    }
+  }, [effectiveProfile]);
+
+  const handleProfileSave = async (e) => {
+    e.preventDefault();
+    setActionError('');
+    setSuccessMsg('');
+    setSavingProfile(true);
+    try {
+      await updateProfile({
+        name: name.trim(),
+        phone: phone.trim(),
+      });
+      setSuccessMsg('Profile details updated.');
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, 'Failed to update profile.'));
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
-  const handleTogglePreference = (key) => {
-    updateProfile({
-      preferences: {
-        ...profile.preferences,
-        [key]: !profile.preferences[key],
-      },
-    });
+  const handleAddAddressSubmit = async (e) => {
+    e.preventDefault();
+    setActionError('');
+    setSuccessMsg('');
+    setSavingAddress(true);
+    try {
+      await addAddress({
+        label: addressForm.label.trim() || 'Home',
+        street: addressForm.street.trim(),
+        area: addressForm.area.trim(),
+        city: addressForm.city.trim(),
+        postalCode: addressForm.postalCode.trim(),
+        isDefault: Boolean(addressForm.isDefault),
+      });
+      setAddressForm(EMPTY_ADDRESS);
+      setAddressModalOpen(false);
+      setSuccessMsg('Address saved to your account.');
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, 'Failed to save address.'));
+    } finally {
+      setSavingAddress(false);
+    }
   };
 
-  const handleAddAddress = (event) => {
-    event.preventDefault();
-    const nextErrors = {};
-    if (!newAddress.label.trim()) {
-      nextErrors.label = 'Address label is required.';
+  const handleSetDefaultAddress = async (addr) => {
+    setActionError('');
+    setSuccessMsg('');
+    setBusyAddressId(addr._id);
+    try {
+      await editAddress(addr._id, {
+        label: addr.label,
+        street: addr.street,
+        area: addr.area,
+        city: addr.city || '',
+        postalCode: addr.postalCode || '',
+        isDefault: true,
+      });
+      setSuccessMsg('Default service address updated.');
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, 'Failed to update default address.'));
+    } finally {
+      setBusyAddressId('');
     }
-    if (!newAddress.street.trim() || newAddress.street.trim().length < 5) {
-      nextErrors.street = 'Enter a valid street address.';
-    }
-    setAddressErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
-
-    addAddress({
-      ...newAddress,
-      label: newAddress.label.trim(),
-      street: newAddress.street.trim(),
-    });
-    setNewAddress({
-      label: '',
-      street: '',
-      area: SERVICE_LOCATIONS[0].value,
-      isDefault: false,
-    });
-    setAddressErrors({});
-    addressModal.close();
   };
+
+  const handleDeleteAddress = async (addressId) => {
+    setActionError('');
+    setSuccessMsg('');
+    setBusyAddressId(addressId);
+    try {
+      await removeAddress(addressId);
+      setSuccessMsg('Address removed.');
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, 'Failed to remove address.'));
+    } finally {
+      setBusyAddressId('');
+    }
+  };
+
+  if (loading && !effectiveProfile) {
+    return (
+      <div className="py-20">
+        <LoadingSpinner size="lg" text="Loading your profile..." />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="My Profile"
-        description="Manage your contact details, default service area, saved addresses, and alerts."
-        badge={<Badge variant="primary">Customer Account</Badge>}
-      />
+      <div>
+        <h1 className="text-2xl font-bold text-[#172033]">My Profile</h1>
+        <p className="mt-1 text-sm text-[#64748B]">
+          Manage your account details and saved service addresses.
+        </p>
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Personal Details */}
-        <Card className="lg:col-span-2">
-          <CardHeader
-            title="Personal Information"
-            subtitle="Used when you submit a direct booking request to a professional."
-          />
+      {(error || actionError) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{actionError || error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={reloadCustomerData}>
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </div>
+      )}
 
-          <form onSubmit={handleProfileSave} noValidate className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                label="Full Name"
-                leftIcon={User}
-                value={formState.fullName}
-                error={profileErrors.fullName}
-                onChange={(event) => {
-                  setSavedMessage('');
-                  if (profileErrors.fullName) {
-                    setProfileErrors((p) => ({ ...p, fullName: undefined }));
-                  }
-                  setFormState((prev) => ({
-                    ...prev,
-                    fullName: event.target.value,
-                  }));
-                }}
-                required
-              />
-              <Input
-                label="Email Address"
-                type="email"
-                leftIcon={Mail}
-                value={formState.email}
-                error={profileErrors.email}
-                onChange={(event) => {
-                  setSavedMessage('');
-                  if (profileErrors.email) {
-                    setProfileErrors((p) => ({ ...p, email: undefined }));
-                  }
-                  setFormState((prev) => ({
-                    ...prev,
-                    email: event.target.value,
-                  }));
-                }}
-                required
-              />
+      {successMsg && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Personal Info */}
+        <Card className="p-6 lg:col-span-2 space-y-5">
+          <div className="flex items-center gap-4 border-b border-[#E5EAF1] pb-4">
+            <img
+              src={
+                effectiveProfile?.avatarUrl ||
+                buildInitialsAvatar(effectiveProfile?.name || 'Customer')
+              }
+              alt={effectiveProfile?.name || 'Customer'}
+              className="h-14 w-14 rounded-2xl object-cover border border-[#E5EAF1]"
+            />
+            <div>
+              <h2 className="text-lg font-semibold text-[#172033]">
+                {effectiveProfile?.name || 'Customer'}
+              </h2>
+              <p className="text-sm text-[#64748B]">{effectiveProfile?.email}</p>
             </div>
+          </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                label="Phone Number"
-                type="tel"
-                leftIcon={Phone}
-                value={formState.phone}
-                error={profileErrors.phone}
-                onChange={(event) => {
-                  setSavedMessage('');
-                  if (profileErrors.phone) {
-                    setProfileErrors((p) => ({ ...p, phone: undefined }));
-                  }
-                  setFormState((prev) => ({
-                    ...prev,
-                    phone: event.target.value,
-                  }));
-                }}
-                required
-              />
-              <Select
-                label="Default Service Area"
-                options={SERVICE_LOCATIONS}
-                value={formState.defaultLocation}
-                onChange={(event) => {
-                  setSavedMessage('');
-                  setFormState((prev) => ({
-                    ...prev,
-                    defaultLocation: event.target.value,
-                  }));
-                }}
-              />
-            </div>
-
-            {savedMessage && (
-              <div
-                role="status"
-                className="flex items-center gap-2 rounded-lg border border-success/20 bg-success-light px-3.5 py-2.5 text-xs font-medium text-success"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{savedMessage}</span>
+          <form onSubmit={handleProfileSave} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[#172033]">Full Name</label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full rounded-xl border border-[#E5EAF1] py-2.5 pl-9 pr-3 text-sm text-[#172033] focus:border-[#173B68] focus:outline-none"
+                  />
+                </div>
               </div>
-            )}
 
-            <div className="flex justify-end pt-2">
-              <Button type="submit" variant="primary">
-                Save Changes
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[#172033]">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full rounded-xl border border-[#E5EAF1] px-3 py-2.5 text-sm text-[#172033] focus:border-[#173B68] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-[#172033]">
+                Email Address
+              </label>
+              <input
+                type="email"
+                disabled
+                value={effectiveProfile?.email || ''}
+                className="w-full rounded-xl border border-[#E5EAF1] bg-[#F7F9FC] px-3 py-2.5 text-sm text-[#64748B]"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <Button type="submit" disabled={savingProfile}>
+                {savingProfile ? 'Saving...' : 'Save Changes'}
               </Button>
             </div>
           </form>
         </Card>
 
-        {/* Notification Preferences */}
-        <Card>
-          <CardHeader
-            title="Notification Preferences"
-            subtitle="Control booking status alerts."
-          />
-
-          <div className="space-y-4">
-            {[
-              {
-                key: 'bookingUpdates',
-                title: 'Booking Confirmations',
-                detail: 'Notify when a professional accepts or updates a slot.',
-              },
-              {
-                key: 'arrivalAlerts',
-                title: 'Arrival Window Alerts',
-                detail: 'Reminders 1 hour before your scheduled service visit.',
-              },
-              {
-                key: 'promotionalTips',
-                title: 'Seasonal Maintenance Tips',
-                detail: 'Occasional reminders for AC and home safety checks.',
-              },
-            ].map((pref) => {
-              const enabled = Boolean(profile.preferences[pref.key]);
-              return (
-                <div
-                  key={pref.key}
-                  className="flex items-start justify-between gap-3 border-b border-border pb-3.5 last:border-b-0 last:pb-0"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-ink">{pref.title}</p>
-                    <p className="mt-0.5 text-xs text-ink-secondary">
-                      {pref.detail}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={enabled}
-                    aria-label={pref.title}
-                    onClick={() => handleTogglePreference(pref.key)}
-                    className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                      enabled ? 'bg-secondary' : 'bg-border'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                        enabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-              );
-            })}
+        {/* Notification Preview */}
+        <Card className="p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Bell className="h-5 w-5 text-[#173B68]" />
+            <h2 className="text-base font-semibold text-[#172033]">Notification Preferences</h2>
           </div>
+
+          <div className="space-y-3 text-sm">
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-[#E5EAF1] p-3">
+              <span className="text-[#172033]">Booking status updates</span>
+              <input
+                type="checkbox"
+                checked={alertPreviews.bookingUpdates}
+                onChange={(e) =>
+                  setAlertPreviews((p) => ({ ...p, bookingUpdates: e.target.checked }))
+                }
+                className="h-4 w-4 rounded text-[#173B68]"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-[#E5EAF1] p-3">
+              <span className="text-[#172033]">Service tips & offers</span>
+              <input
+                type="checkbox"
+                checked={alertPreviews.promotions}
+                onChange={(e) =>
+                  setAlertPreviews((p) => ({ ...p, promotions: e.target.checked }))
+                }
+                className="h-4 w-4 rounded text-[#173B68]"
+              />
+            </label>
+          </div>
+
+          <p className="rounded-xl bg-[#F7F9FC] p-3 text-xs text-[#64748B]">
+            Notification delivery settings are previewed locally in this session. Server-side
+            notification preference persistence is coming soon.
+          </p>
         </Card>
       </div>
 
       {/* Saved Addresses */}
-      <Card>
-        <CardHeader
-          title="Saved Service Addresses"
-          subtitle="Select from saved addresses during quick booking."
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={Plus}
-              onClick={addressModal.open}
-            >
-              Add Address
-            </Button>
-          }
-        />
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          {profile.addresses.map((address) => (
-            <div
-              key={address.id}
-              className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background/60 p-4"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <MapPin
-                    className="h-4 w-4 shrink-0 text-secondary"
-                    aria-hidden="true"
-                  />
-                  <span className="text-sm font-semibold text-ink">
-                    {address.label}
-                  </span>
-                  {address.isDefault && (
-                    <Badge variant="primary">Default</Badge>
-                  )}
-                </div>
-                <p className="mt-1.5 text-sm text-ink">{address.street}</p>
-                <p className="mt-0.5 text-xs text-ink-secondary">
-                  {address.area}
-                </p>
-              </div>
-
-              {profile.addresses.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => removeAddress(address.id)}
-                  aria-label={`Remove ${address.label} address`}
-                  className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-error-light hover:text-error"
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          ))}
+      <Card className="p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-[#172033]">Saved Service Addresses</h2>
+            <p className="text-sm text-[#64748B]">
+              Select or add locations for faster booking checkout.
+            </p>
+          </div>
+          <Button size="sm" onClick={() => setAddressModalOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add Address
+          </Button>
         </div>
-      </Card>
 
-      {/* Add Address Modal */}
-      <Modal
-        isOpen={addressModal.isOpen}
-        onClose={addressModal.close}
-        title="Add Service Address"
-        description="Save a home, apartment, or office location for faster booking."
-        size="sm"
-      >
-        <form onSubmit={handleAddAddress} noValidate className="space-y-4">
-          <Input
-            label="Address Label"
-            placeholder="e.g. Home, Parents' House, Office"
-            value={newAddress.label}
-            error={addressErrors.label}
-            onChange={(event) => {
-              if (addressErrors.label) {
-                setAddressErrors((p) => ({ ...p, label: undefined }));
-              }
-              setNewAddress((prev) => ({ ...prev, label: event.target.value }));
-            }}
-            required
-          />
-          <Input
-            label="Street Address"
-            placeholder="e.g. 210 Oak Street, Apt 3A"
-            value={newAddress.street}
-            error={addressErrors.street}
-            onChange={(event) => {
-              if (addressErrors.street) {
-                setAddressErrors((p) => ({ ...p, street: undefined }));
-              }
-              setNewAddress((prev) => ({ ...prev, street: event.target.value }));
-            }}
-            required
-          />
-          <Select
-            label="Service Area"
-            options={SERVICE_LOCATIONS}
-            value={newAddress.area}
-            onChange={(event) =>
-              setNewAddress((prev) => ({ ...prev, area: event.target.value }))
+        {addresses.length === 0 ? (
+          <EmptyState
+            icon={MapPin}
+            title="No saved addresses"
+            description="Add your home or office address to prefill future bookings."
+            action={
+              <Button variant="outline" onClick={() => setAddressModalOpen(true)}>
+                Add First Address
+              </Button>
             }
           />
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input
-              type="checkbox"
-              checked={newAddress.isDefault}
-              onChange={(event) =>
-                setNewAddress((prev) => ({
-                  ...prev,
-                  isDefault: event.target.checked,
-                }))
-              }
-              className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
-            />
-            <span>Set as default booking address</span>
-          </label>
-          <div className="flex justify-end gap-2.5 pt-2">
-            <Button variant="outline" onClick={addressModal.close}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary">
-              Save Address
-            </Button>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {addresses.map((addr) => {
+              const isBusy = busyAddressId === addr._id;
+              return (
+                <div
+                  key={addr._id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-[#172033]">{addr.label}</span>
+                      {addr.isDefault && <Badge variant="success">Default</Badge>}
+                    </div>
+                    <p className="text-sm text-[#64748B]">
+                      {[addr.street, addr.area, addr.city, addr.postalCode]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 border-t border-[#E5EAF1] pt-3">
+                    {!addr.isDefault && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => handleSetDefaultAddress(addr)}
+                      >
+                        Set Default
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isBusy}
+                      className="border-red-200 text-red-600 hover:bg-red-50"
+                      onClick={() => handleDeleteAddress(addr._id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </form>
-      </Modal>
+        )}
+      </Card>
+
+      {addressModalOpen && (
+        <Modal
+          isOpen={addressModalOpen}
+          onClose={() => setAddressModalOpen(false)}
+          title="Add Service Address"
+          size="md"
+        >
+          <form onSubmit={handleAddAddressSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-[#172033]">Label</label>
+                <input
+                  type="text"
+                  required
+                  value={addressForm.label}
+                  onChange={(e) => setAddressForm((f) => ({ ...f, label: e.target.value }))}
+                  placeholder="Home / Office"
+                  className="w-full rounded-xl border border-[#E5EAF1] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-[#172033]">Area</label>
+                <input
+                  type="text"
+                  required
+                  value={addressForm.area}
+                  onChange={(e) => setAddressForm((f) => ({ ...f, area: e.target.value }))}
+                  placeholder="Indiranagar"
+                  className="w-full rounded-xl border border-[#E5EAF1] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-medium text-[#172033]">
+                Street Address
+              </label>
+              <input
+                type="text"
+                required
+                value={addressForm.street}
+                onChange={(e) => setAddressForm((f) => ({ ...f, street: e.target.value }))}
+                placeholder="House / Flat / Street"
+                className="w-full rounded-xl border border-[#E5EAF1] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-[#172033]">City</label>
+                <input
+                  type="text"
+                  required
+                  value={addressForm.city}
+                  onChange={(e) => setAddressForm((f) => ({ ...f, city: e.target.value }))}
+                  placeholder="Bengaluru"
+                  className="w-full rounded-xl border border-[#E5EAF1] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-[#172033]">Postal Code</label>
+                <input
+                  type="text"
+                  value={addressForm.postalCode}
+                  onChange={(e) => setAddressForm((f) => ({ ...f, postalCode: e.target.value }))}
+                  placeholder="560038"
+                  className="w-full rounded-xl border border-[#E5EAF1] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-sm text-[#172033]">
+              <input
+                type="checkbox"
+                checked={addressForm.isDefault}
+                onChange={(e) => setAddressForm((f) => ({ ...f, isDefault: e.target.checked }))}
+                className="h-4 w-4 rounded text-[#173B68]"
+              />
+              <span>Set as default service address</span>
+            </label>
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setAddressModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingAddress}>
+                {savingAddress ? 'Saving...' : 'Save Address'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

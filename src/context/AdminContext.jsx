@@ -2,37 +2,43 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
-import { INITIAL_ADMIN_NOTIFICATIONS } from '@/data/admin/dashboardStats';
-import { INITIAL_ADMIN_CUSTOMERS } from '@/data/admin/customers';
-import { INITIAL_ADMIN_WORKERS } from '@/data/admin/workers';
+import { useAuth } from './AuthContext';
+import { getApiErrorMessage } from '../services/api';
+import { listCategories } from '../services/categoryService';
 import {
-  ADMIN_BOOKING_TRANSITIONS,
-  INITIAL_ADMIN_BOOKINGS,
-} from '@/data/admin/bookings';
-import { INITIAL_ADMIN_CATEGORIES } from '@/data/admin/categories';
-import { INITIAL_ADMIN_REPORTS } from '@/data/admin/reports';
+  approveWorker as approveWorkerApi,
+  cancelBookingAsAdmin,
+  createAdminCategory,
+  getAdminDashboard,
+  listAdminBookings,
+  listAdminCustomers,
+  listAdminReports,
+  listAdminWorkers,
+  rejectWorker as rejectWorkerApi,
+  requestWorkerDocuments as requestWorkerDocsApi,
+  suspendWorker as suspendWorkerApi,
+  updateAdminCategory,
+  updateAdminCategoryStatus,
+  updateAdminReportStatus,
+  updateCustomerStatus,
+} from '../services/adminService';
 
 const AdminContext = createContext(null);
 
-function todayIso() {
-  return '2026-12-06';
-}
-
-/**
- * Unified local mock state provider for the Admin Console.
- */
 export function AdminProvider({ children }) {
-  const [customers, setCustomers] = useState(INITIAL_ADMIN_CUSTOMERS);
-  const [workers, setWorkers] = useState(INITIAL_ADMIN_WORKERS);
-  const [bookings, setBookings] = useState(INITIAL_ADMIN_BOOKINGS);
-  const [categories, setCategories] = useState(INITIAL_ADMIN_CATEGORIES);
-  const [reports, setReports] = useState(INITIAL_ADMIN_REPORTS);
-  const [notifications, setNotifications] = useState(
-    INITIAL_ADMIN_NOTIFICATIONS
-  );
+  const { user } = useAuth();
+  const [dashboardStats, setDashboardStats] = useState(null);
+  const [customers, setCustomers] = useState([]);
+  const [workers, setWorkers] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   const showFeedback = useCallback((type, message) => {
@@ -43,412 +49,266 @@ export function AdminProvider({ children }) {
     setFeedback(null);
   }, []);
 
-  // Customer actions
+  const loadAdminData = useCallback(async () => {
+    if (!user?._id) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [
+        statsData,
+        customersResult,
+        workersResult,
+        bookingsResult,
+        categoriesData,
+        reportsData,
+      ] = await Promise.all([
+        getAdminDashboard(),
+        listAdminCustomers({ limit: 50 }),
+        listAdminWorkers({ limit: 50 }),
+        listAdminBookings({ limit: 50 }),
+        listCategories({ includeInactive: true }),
+        listAdminReports(),
+      ]);
+
+      setDashboardStats(statsData || null);
+      setCustomers(Array.isArray(customersResult?.items) ? customersResult.items : []);
+      setWorkers(Array.isArray(workersResult?.items) ? workersResult.items : []);
+      setBookings(Array.isArray(bookingsResult?.items) ? bookingsResult.items : []);
+      setCategories(Array.isArray(categoriesData) ? categoriesData : []);
+      setReports(Array.isArray(reportsData) ? reportsData : []);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to load admin console data.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [user?._id]);
+
+  useEffect(() => {
+    loadAdminData();
+  }, [loadAdminData]);
+
   const toggleCustomerStatus = useCallback(
-    (customerId) => {
-      const target = customers.find((c) => c.id === customerId);
-      if (!target) return;
-      const nextStatus =
-        target.accountStatus === 'Active' ? 'Inactive' : 'Active';
-
-      setCustomers((prev) =>
-        prev.map((c) =>
-          c.id === customerId ? { ...c, accountStatus: nextStatus } : c
-        )
-      );
-      showFeedback(
-        nextStatus === 'Active' ? 'success' : 'neutral',
-        `Customer ${target.name} (${customerId}) marked ${nextStatus} (demo state).`
-      );
-    },
-    [customers, showFeedback]
-  );
-
-  // Worker verification & status actions
-  const approveWorker = useCallback(
-    (workerId, note = 'Demo credentials verified by admin.') => {
-      setWorkers((prev) =>
-        prev.map((w) =>
-          w.id === workerId
-            ? {
-                ...w,
-                verificationStatus: 'Verified',
-                accountStatus: 'Active',
-                documents: w.documents.map((d) => ({
-                  ...d,
-                  status: 'Reviewed (Demo)',
-                })),
-                verificationHistory: [
-                  ...w.verificationHistory,
-                  {
-                    date: todayIso(),
-                    action: 'Verified',
-                    note: note.trim() || 'Demo credentials verified.',
-                  },
-                ],
-              }
-            : w
-        )
-      );
-      showFeedback('success', `Worker ${workerId} approved as Verified.`);
-    },
-    [showFeedback]
-  );
-
-  const rejectWorker = useCallback(
-    (workerId, reason) => {
-      if (!reason?.trim()) return false;
-      setWorkers((prev) =>
-        prev.map((w) =>
-          w.id === workerId
-            ? {
-                ...w,
-                verificationStatus: 'Rejected',
-                documents: w.documents.map((d) => ({
-                  ...d,
-                  status: 'Declined (Demo)',
-                })),
-                verificationHistory: [
-                  ...w.verificationHistory,
-                  {
-                    date: todayIso(),
-                    action: 'Rejected',
-                    note: reason.trim(),
-                  },
-                ],
-              }
-            : w
-        )
-      );
-      showFeedback('neutral', `Worker ${workerId} verification rejected.`);
-      return true;
-    },
-    [showFeedback]
-  );
-
-  const requestWorkerDocuments = useCallback(
-    (workerId, note) => {
-      const cleanNote =
-        note?.trim() || 'Requested clearer trade credential upload (Demo).';
-      setWorkers((prev) =>
-        prev.map((w) =>
-          w.id === workerId
-            ? {
-                ...w,
-                verificationStatus: 'Pending Verification',
-                documents: w.documents.map((d) => ({
-                  ...d,
-                  status: 'Additional Info Requested (Demo)',
-                })),
-                verificationHistory: [
-                  ...w.verificationHistory,
-                  {
-                    date: todayIso(),
-                    action: 'Documents Requested',
-                    note: cleanNote,
-                  },
-                ],
-              }
-            : w
-        )
-      );
-      showFeedback(
-        'neutral',
-        `Recorded additional document request for ${workerId} (demo).`
-      );
-    },
-    [showFeedback]
-  );
-
-  const suspendWorker = useCallback(
-    (workerId, reason) => {
-      if (!reason?.trim()) return false;
-      setWorkers((prev) =>
-        prev.map((w) =>
-          w.id === workerId
-            ? {
-                ...w,
-                accountStatus: 'Suspended',
-                verificationHistory: [
-                  ...w.verificationHistory,
-                  {
-                    date: todayIso(),
-                    action: 'Suspended',
-                    note: reason.trim(),
-                  },
-                ],
-              }
-            : w
-        )
-      );
-      showFeedback('neutral', `Worker ${workerId} account suspended.`);
-      return true;
-    },
-    [showFeedback]
-  );
-
-  const reactivateWorker = useCallback(
-    (workerId, note = 'Worker account reactivated by admin (Demo).') => {
-      setWorkers((prev) =>
-        prev.map((w) =>
-          w.id === workerId
-            ? {
-                ...w,
-                accountStatus: 'Active',
-                verificationHistory: [
-                  ...w.verificationHistory,
-                  {
-                    date: todayIso(),
-                    action: 'Reactivated',
-                    note: note.trim(),
-                  },
-                ],
-              }
-            : w
-        )
-      );
-      showFeedback('success', `Worker ${workerId} reactivated.`);
-    },
-    [showFeedback]
-  );
-
-  // Booking status oversight (enforces valid transitions)
-  const updateBookingStatus = useCallback(
-    (bookingId, nextStatus, reason = '') => {
-      const target = bookings.find((b) => b.id === bookingId);
-      if (!target) return false;
-
-      const allowed = ADMIN_BOOKING_TRANSITIONS[target.bookingStatus] || [];
-      if (!allowed.includes(nextStatus)) {
+    async (customerId) => {
+      const target = customers.find((c) => c._id === customerId);
+      if (!target) return null;
+      const nextStatus = target.accountStatus === 'active' ? 'inactive' : 'active';
+      try {
+        const updated = await updateCustomerStatus(customerId, nextStatus);
+        await loadAdminData();
         showFeedback(
-          'error',
-          `Invalid booking workflow transition: ${target.bookingStatus} -> ${nextStatus}.`
+          nextStatus === 'active' ? 'success' : 'neutral',
+          `Customer ${target.name} marked as ${nextStatus}.`
         );
-        return false;
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to update customer status.');
+        showFeedback('error', message);
+        throw err;
       }
-
-      if (nextStatus === 'Cancelled' && !reason.trim()) {
-        return false;
-      }
-
-      setBookings((prev) =>
-        prev.map((b) => {
-          if (b.id !== bookingId) return b;
-          const nextPaymentStatus =
-            nextStatus === 'Completed'
-              ? 'Recorded (Demo)'
-              : nextStatus === 'Cancelled'
-                ? 'Voided (Demo)'
-                : b.paymentStatus;
-          return {
-            ...b,
-            bookingStatus: nextStatus,
-            paymentStatus: nextPaymentStatus,
-            cancellationReason:
-              nextStatus === 'Cancelled' ? reason.trim() : b.cancellationReason,
-            timeline: [
-              ...b.timeline,
-              {
-                step: nextStatus,
-                timestamp: 'Just now',
-                note:
-                  nextStatus === 'Cancelled'
-                    ? `Admin cancelled: ${reason.trim()}`
-                    : `Admin updated status to ${nextStatus}.`,
-              },
-            ],
-          };
-        })
-      );
-
-      showFeedback(
-        nextStatus === 'Cancelled' ? 'neutral' : 'success',
-        `Booking ${bookingId} updated to ${nextStatus}.`
-      );
-      return true;
     },
-    [bookings, showFeedback]
+    [customers, loadAdminData, showFeedback]
   );
 
-  // Category CRUD (prefer deactivation over permanent deletion)
+  const moderateWorker = useCallback(
+    async (workerId, actionType, noteOrReason = '') => {
+      try {
+        let updated;
+        if (actionType === 'approve' || actionType === 'reactivate') {
+          updated = await approveWorkerApi(workerId, noteOrReason);
+          showFeedback('success', 'Worker verified and activated successfully.');
+        } else if (actionType === 'reject') {
+          updated = await rejectWorkerApi(workerId, noteOrReason);
+          showFeedback('neutral', 'Worker verification rejected.');
+        } else if (actionType === 'docs') {
+          updated = await requestWorkerDocsApi(workerId, noteOrReason);
+          showFeedback('neutral', 'Additional documents requested from worker.');
+        } else if (actionType === 'suspend') {
+          updated = await suspendWorkerApi(workerId, noteOrReason);
+          showFeedback('neutral', 'Worker account suspended.');
+        } else {
+          throw new Error(`Unsupported worker action: ${actionType}`);
+        }
+        await loadAdminData();
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Worker moderation action failed.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadAdminData, showFeedback]
+  );
+
+  const cancelBooking = useCallback(
+    async (bookingId, reason) => {
+      try {
+        const updated = await cancelBookingAsAdmin(bookingId, reason);
+        await loadAdminData();
+        showFeedback('neutral', `Booking ${updated.bookingCode || ''} cancelled.`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to cancel booking.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadAdminData, showFeedback]
+  );
+
   const addCategory = useCallback(
-    (data) => {
-      const nextNum = categories.length + 1;
-      const id = `CAT-${String(nextNum).padStart(2, '0')}`;
-      const newCategory = {
-        id,
-        name: data.name.trim(),
-        iconKey: data.iconKey,
-        description: data.description.trim(),
-        imageUrl: categories[0]?.imageUrl || '',
-        workersCount: 0,
-        status: data.status || 'Active',
-      };
-      setCategories((prev) => [newCategory, ...prev]);
-      showFeedback('success', `Category "${newCategory.name}" added locally.`);
+    async (payload) => {
+      try {
+        const created = await createAdminCategory(payload);
+        await loadAdminData();
+        showFeedback('success', `Category "${created.name}" created.`);
+        return created;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to create category.');
+        showFeedback('error', message);
+        throw err;
+      }
     },
-    [categories, showFeedback]
+    [loadAdminData, showFeedback]
   );
 
-  const updateCategory = useCallback(
-    (categoryId, data) => {
-      setCategories((prev) =>
-        prev.map((c) =>
-          c.id === categoryId
-            ? {
-                ...c,
-                name: data.name.trim(),
-                iconKey: data.iconKey,
-                description: data.description.trim(),
-                status: data.status,
-              }
-            : c
-        )
-      );
-      showFeedback('success', `Category "${data.name}" updated.`);
+  const editCategory = useCallback(
+    async (categoryId, payload) => {
+      try {
+        const updated = await updateAdminCategory(categoryId, payload);
+        await loadAdminData();
+        showFeedback('success', `Category "${updated.name}" updated.`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to update category.');
+        showFeedback('error', message);
+        throw err;
+      }
     },
-    [showFeedback]
+    [loadAdminData, showFeedback]
   );
 
   const toggleCategoryStatus = useCallback(
-    (categoryId, nextStatus) => {
-      const target = categories.find((c) => c.id === categoryId);
-      if (!target) return;
-      const resolved =
-        nextStatus || (target.status === 'Active' ? 'Inactive' : 'Active');
-
-      setCategories((prev) =>
-        prev.map((c) => (c.id === categoryId ? { ...c, status: resolved } : c))
-      );
-      showFeedback(
-        resolved === 'Active' ? 'success' : 'neutral',
-        `Category "${target.name}" set to ${resolved}.`
-      );
+    async (categoryId) => {
+      const target = categories.find((c) => c._id === categoryId);
+      if (!target) return null;
+      const nextActive = target.isActive === false;
+      try {
+        const updated = await updateAdminCategoryStatus(categoryId, nextActive);
+        await loadAdminData();
+        showFeedback(
+          nextActive ? 'success' : 'neutral',
+          `Category "${target.name}" ${nextActive ? 'activated' : 'deactivated'}.`
+        );
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to update category status.');
+        showFeedback('error', message);
+        throw err;
+      }
     },
-    [categories, showFeedback]
+    [categories, loadAdminData, showFeedback]
   );
 
-  // Reports & Complaints
-  const updateReport = useCallback(
-    (reportId, { status, adminNotes, resolutionReason }) => {
-      setReports((prev) =>
-        prev.map((r) =>
-          r.id === reportId
-            ? {
-                ...r,
-                status,
-                adminNotes: adminNotes ?? r.adminNotes,
-                resolutionReason: resolutionReason ?? r.resolutionReason,
-              }
-            : r
-        )
-      );
-      showFeedback('success', `Report ${reportId} updated (${status}).`);
+  const updateReportStatus = useCallback(
+    async (reportId, payload) => {
+      try {
+        const updated = await updateAdminReportStatus(reportId, payload);
+        await loadAdminData();
+        showFeedback('success', `Report ${updated.reportCode || ''} updated.`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to update report.');
+        showFeedback('error', message);
+        throw err;
+      }
     },
-    [showFeedback]
+    [loadAdminData, showFeedback]
   );
 
-  // Notifications
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  }, []);
-
-  const markNotificationRead = useCallback((id) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, unread: false } : n))
-    );
-  }, []);
-
-  // Computed live KPIs for Dashboard
-  const dashboardMetrics = useMemo(() => {
-    const verifiedWorkers = workers.filter(
-      (w) => w.verificationStatus === 'Verified'
-    ).length;
-    const pendingVerifications = workers.filter(
-      (w) => w.verificationStatus === 'Pending Verification'
-    ).length;
-    const pendingBookings = bookings.filter(
-      (b) => b.bookingStatus === 'Pending'
-    ).length;
-    const completedBookings = bookings.filter(
-      (b) => b.bookingStatus === 'Completed'
-    ).length;
-    const cancelledBookings = bookings.filter(
-      (b) => b.bookingStatus === 'Cancelled'
-    ).length;
+  const stats = useMemo(() => {
+    const completedRevenue = bookings
+      .filter((b) => b.status === 'COMPLETED')
+      .reduce((sum, b) => sum + Number(b.finalPrice ?? b.estimatedPrice ?? 0), 0);
 
     return {
-      totalCustomers: customers.length,
-      totalWorkers: workers.length,
-      verifiedWorkers,
-      pendingVerifications,
-      totalBookings: bookings.length,
-      pendingBookings,
-      completedBookings,
-      cancelledBookings,
+      totalCustomers: dashboardStats?.totalCustomers ?? customers.length,
+      totalWorkers: dashboardStats?.totalWorkers ?? workers.length,
+      verifiedWorkers:
+        dashboardStats?.verifiedWorkers ??
+        workers.filter((w) => w.verificationStatus === 'verified').length,
+      pendingVerifications:
+        dashboardStats?.pendingVerifications ??
+        workers.filter((w) => w.verificationStatus === 'pending').length,
+      totalBookings: dashboardStats?.totalBookings ?? bookings.length,
+      pendingBookings:
+        dashboardStats?.pendingBookings ??
+        bookings.filter((b) => b.status === 'PENDING').length,
+      completedBookings:
+        dashboardStats?.completedBookings ??
+        bookings.filter((b) => b.status === 'COMPLETED').length,
+      cancelledBookings:
+        dashboardStats?.cancelledBookings ??
+        bookings.filter((b) => b.status === 'CANCELLED').length,
+      openReports:
+        dashboardStats?.openReports ??
+        reports.filter((r) => r.status === 'OPEN' || r.status === 'UNDER_REVIEW').length,
+      completedRevenue,
     };
-  }, [customers, workers, bookings]);
+  }, [dashboardStats, customers, workers, bookings, reports]);
 
   const value = useMemo(
     () => ({
+      stats,
       customers,
       workers,
       bookings,
       categories,
       reports,
-      notifications,
-      dashboardMetrics,
+      notifications: [],
+      loading,
+      error,
       feedback,
+      reloadAdminData: loadAdminData,
+      showFeedback,
       dismissFeedback,
       toggleCustomerStatus,
-      approveWorker,
-      rejectWorker,
-      requestWorkerDocuments,
-      suspendWorker,
-      reactivateWorker,
-      updateBookingStatus,
+      moderateWorker,
+      cancelBooking,
       addCategory,
-      updateCategory,
+      editCategory,
       toggleCategoryStatus,
-      updateReport,
-      markAllNotificationsRead,
-      markNotificationRead,
+      updateReportStatus,
     }),
     [
+      stats,
       customers,
       workers,
       bookings,
       categories,
       reports,
-      notifications,
-      dashboardMetrics,
+      loading,
+      error,
       feedback,
+      loadAdminData,
+      showFeedback,
       dismissFeedback,
       toggleCustomerStatus,
-      approveWorker,
-      rejectWorker,
-      requestWorkerDocuments,
-      suspendWorker,
-      reactivateWorker,
-      updateBookingStatus,
+      moderateWorker,
+      cancelBooking,
       addCategory,
-      updateCategory,
+      editCategory,
       toggleCategoryStatus,
-      updateReport,
-      markAllNotificationsRead,
-      markNotificationRead,
+      updateReportStatus,
     ]
   );
 
-  return (
-    <AdminContext.Provider value={value}>{children}</AdminContext.Provider>
-  );
+  return <AdminContext.Provider value={value}>{children}</AdminContext.Provider>;
 }
 
 export function useAdmin() {
-  const context = useContext(AdminContext);
-  if (!context) {
-    throw new Error('useAdmin must be used within an AdminProvider');
+  const ctx = useContext(AdminContext);
+  if (!ctx) {
+    throw new Error('useAdmin must be used inside AdminProvider');
   }
-  return context;
+  return ctx;
 }

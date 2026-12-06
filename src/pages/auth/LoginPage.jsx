@@ -1,25 +1,73 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ShieldCheck, Mail, Lock, Info } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ShieldCheck, Mail, Lock, AlertCircle } from 'lucide-react';
 import { Button, Card, Input } from '@/components/common';
+import { getRoleHomePath, useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/services/api';
 
 /**
- * Login page shell. Authentication backend integration will be wired later.
+ * Real backend login page connected to POST /api/v1/auth/login.
  */
 export default function LoginPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { login, isAuthenticated, user } = useAuth();
+
   const [formState, setFormState] = useState({ email: '', password: '' });
-  const [notice, setNotice] = useState('');
+  const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isAuthenticated && user) {
+      const target = location.state?.from?.pathname || getRoleHomePath(user.role);
+      navigate(target, { replace: true });
+    }
+  }, [isAuthenticated, user, navigate, location.state]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
     setFormState((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) {
+      setErrors((prev) => ({ ...prev, [name]: undefined }));
+    }
+    if (serverError) setServerError('');
   };
 
-  const handleSubmit = (event) => {
+  const validate = () => {
+    const next = {};
+    if (
+      !formState.email.trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formState.email)
+    ) {
+      next.email = 'Enter a valid email address.';
+    }
+    if (!formState.password) {
+      next.password = 'Password is required.';
+    }
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    setNotice(
-      'Sign-in UI is ready. Backend authentication endpoints are not connected in this foundation build.'
-    );
+    if (!validate() || submitting) return;
+
+    setSubmitting(true);
+    setServerError('');
+    try {
+      const loggedInUser = await login({
+        email: formState.email.trim(),
+        password: formState.password,
+      });
+      const redirectTo =
+        location.state?.from?.pathname || getRoleHomePath(loggedInUser.role);
+      navigate(redirectTo, { replace: true });
+    } catch (error) {
+      setServerError(getApiErrorMessage(error, 'Sign in failed.'));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -43,7 +91,7 @@ export default function LoginPage() {
         </div>
 
         <Card padding="lg">
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <Input
               label="Email address"
               name="email"
@@ -51,6 +99,7 @@ export default function LoginPage() {
               placeholder="name@example.com"
               leftIcon={Mail}
               value={formState.email}
+              error={errors.email}
               onChange={handleChange}
               required
             />
@@ -62,21 +111,28 @@ export default function LoginPage() {
               placeholder="Enter your password"
               leftIcon={Lock}
               value={formState.password}
+              error={errors.password}
               onChange={handleChange}
               required
             />
 
-            {notice && (
+            {serverError && (
               <div
-                role="status"
-                className="flex items-start gap-2.5 rounded-lg border border-primary/20 bg-primary-light p-3 text-xs text-primary"
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-error/25 bg-error-light p-3 text-xs text-error"
               >
-                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{notice}</span>
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{serverError}</span>
               </div>
             )}
 
-            <Button type="submit" variant="primary" fullWidth size="lg">
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              size="lg"
+              loading={submitting}
+            >
               Sign In
             </Button>
           </form>

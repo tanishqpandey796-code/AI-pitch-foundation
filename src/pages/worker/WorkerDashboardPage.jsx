@@ -6,28 +6,25 @@ import {
   CheckCircle2,
   ClipboardList,
   ShieldCheck,
-  DollarSign,
+  Wallet,
   ArrowRight,
   Briefcase,
   UserCheck,
-  TrendingUp,
+  Star,
 } from 'lucide-react';
-import { Badge, Button, Card, CardHeader } from '@/components/common';
+import { Badge, Button, Card, CardHeader, LoadingSpinner } from '@/components/common';
 import {
   AvailabilityToggle,
   BookingDetailModal,
+  BookingRequestCard,
   BookingStatusBadge,
   EmptyState,
   RejectionModal,
   WorkerStatCard,
 } from '@/components/worker';
 import { useWorker } from '@/context/WorkerContext';
+import { formatVerificationStatus } from '@/utils/statusFormat';
 
-/**
- * Worker Dashboard: welcome banner, verification status, availability toggle,
- * KPI summary cards, demo earnings summary, recent requests, upcoming appointments,
- * and quick actions.
- */
 export default function WorkerDashboardPage() {
   const {
     profile,
@@ -36,6 +33,7 @@ export default function WorkerDashboardPage() {
     requests,
     bookings,
     isAvailable,
+    loading,
     toggleAvailability,
     acceptRequest,
     rejectRequest,
@@ -45,356 +43,263 @@ export default function WorkerDashboardPage() {
   const [detailItem, setDetailItem] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [busyId, setBusyId] = useState('');
 
   const recentRequests = useMemo(() => requests.slice(0, 3), [requests]);
   const upcomingAppointments = useMemo(
     () =>
       bookings
-        .filter((b) =>
-          ['Confirmed', 'Upcoming', 'In Progress'].includes(b.status)
-        )
+        .filter((b) => ['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS'].includes(b.status))
         .slice(0, 4),
     [bookings]
   );
 
+  if (loading && !profile) {
+    return (
+      <div className="py-20">
+        <LoadingSpinner size="lg" text="Loading your worker dashboard..." />
+      </div>
+    );
+  }
+
+  const workerName = profile?.user?.name || 'Professional';
+  const verificationStatus = profile?.verificationStatus || 'pending';
+  const isVerified = verificationStatus === 'verified';
+
+  const handleAccept = async (id) => {
+    setBusyId(id);
+    try {
+      await acceptRequest(id);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleTransition = async (id, nextStatus, extra) => {
+    setBusyId(id);
+    try {
+      await transitionBookingStatus(id, nextStatus, extra);
+    } finally {
+      setBusyId('');
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Welcome & Availability Banner */}
-      <Card>
+      {/* Welcome & Verification Banner */}
+      <Card className="bg-gradient-to-br from-[#173B68] via-[#1C477D] to-[#0F766E] text-white border-0">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-4">
-            <img
-              src={profile.photo}
-              alt={profile.fullName}
-              className="h-14 w-14 shrink-0 rounded-xl border border-border object-cover sm:h-16 sm:w-16"
-            />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="success" className="gap-1">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  {profile.verification.identityStatus}
-                </Badge>
-                <Badge variant="neutral">{profile.profession}</Badge>
-              </div>
-              <h1 className="mt-2 text-xl font-bold tracking-tight text-ink sm:text-2xl">
-                Welcome back, {profile.fullName}
-              </h1>
-              <p className="mt-1 text-xs text-ink-secondary sm:text-sm">
-                {isAvailable
-                  ? 'You are Online and visible to customers for new direct booking requests (demo).'
-                  : 'You are Offline. Unavailable workers do not receive new booking requests (demo).'}
-              </p>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant={isVerified ? 'success' : 'secondary'}
+                className="bg-white/15 text-white border-white/20"
+              >
+                <ShieldCheck className="mr-1 h-3.5 w-3.5" />
+                {formatVerificationStatus(verificationStatus)}
+              </Badge>
+              {profile?.locationLabel && (
+                <span className="text-xs text-slate-200">{profile.locationLabel}</span>
+              )}
             </div>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+              Welcome back, {workerName}
+            </h1>
+            <p className="text-sm text-slate-100/90">
+              {profile?.profession || 'Service Specialist'} &middot; Rating{' '}
+              {Number(stats.rating || 0).toFixed(1)} ({stats.reviewsCount} reviews)
+            </p>
+            {verificationStatus !== 'verified' && (
+              <p className="mt-1 rounded-lg bg-white/10 px-3 py-2 text-xs text-amber-100">
+                Your verification status is currently{' '}
+                <strong>{formatVerificationStatus(verificationStatus)}</strong>.{' '}
+                {profile?.verificationReason
+                  ? `Admin note: ${profile.verificationReason}`
+                  : 'Verified professionals appear in customer search results.'}
+              </p>
+            )}
           </div>
 
-          <div className="flex flex-col items-start gap-2 rounded-xl border border-border bg-background p-3.5 sm:flex-row sm:items-center lg:shrink-0">
-            <div className="text-xs">
-              <span className="block font-semibold text-ink">
-                Booking Availability
-              </span>
-              <span className="text-ink-secondary">
-                {isAvailable ? 'Accepting new requests' : 'Requests paused'}
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center gap-3">
             <AvailabilityToggle
               isAvailable={isAvailable}
+              disabled={!profile}
               onToggle={toggleAvailability}
             />
+            <Link to="/worker/profile">
+              <Button
+                variant="outline"
+                className="border-white/30 bg-white/10 text-white hover:bg-white/20"
+              >
+                Edit Profile
+              </Button>
+            </Link>
           </div>
         </div>
       </Card>
 
-      {/* KPI Cards */}
-      <section aria-label="Worker booking statistics">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <WorkerStatCard
-            label="Total Bookings"
-            value={stats.totalBookings}
-            subtext={`${stats.confirmedJobs} confirmed active`}
-            icon={ClipboardList}
-            tone="primary"
-          />
-          <WorkerStatCard
-            label="Pending Requests"
-            value={stats.pendingRequests}
-            subtext="Awaiting your response"
-            icon={Inbox}
-            tone="secondary"
-          />
-          <WorkerStatCard
-            label="Upcoming Jobs"
-            value={stats.upcomingJobs}
-            subtext={`${stats.inProgressJobs} currently in progress`}
-            icon={CalendarClock}
-            tone="primary"
-          />
-          <WorkerStatCard
-            label="Completed Jobs"
-            value={stats.completedJobs}
-            subtext="Fulfilled direct services"
-            icon={CheckCircle2}
-            tone="success"
-          />
-        </div>
-      </section>
+      {/* KPI Grid */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <WorkerStatCard
+          label="Pending Requests"
+          value={stats.pendingRequests}
+          helper="Awaiting your response"
+          icon={Inbox}
+          variant="primary"
+        />
+        <WorkerStatCard
+          label="Active Bookings"
+          value={stats.activeBookings}
+          helper={`${stats.confirmedBookings} confirmed`}
+          icon={CalendarClock}
+          variant="secondary"
+        />
+        <WorkerStatCard
+          label="Completed Jobs"
+          value={stats.completedBookings}
+          helper={`Average Rs. ${earnings.averageJobValue.toLocaleString()}`}
+          icon={CheckCircle2}
+          variant="success"
+        />
+        <WorkerStatCard
+          label="Earned Total"
+          value={`Rs. ${earnings.totalEarned.toLocaleString()}`}
+          helper={`Rs. ${earnings.pendingValue.toLocaleString()} upcoming`}
+          icon={Wallet}
+          variant="primary"
+        />
+      </div>
 
-      {/* Earnings Summary & Quick Actions */}
-      <section className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader
-            title="Earnings Summary"
-            subtitle={earnings.disclaimer}
-            action={<Badge variant="neutral">Demo Data</Badge>}
-          />
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-border bg-background/70 p-4">
-              <div className="flex items-center justify-between text-xs text-ink-secondary">
-                <span>This Week</span>
-                <DollarSign className="h-4 w-4 text-secondary" aria-hidden="true" />
-              </div>
-              <p className="mt-2 text-2xl font-bold text-ink">
-                ${earnings.thisWeek}
-              </p>
-              <p className="mt-1 text-xs text-success">Mock weekly total</p>
-            </div>
-
-            <div className="rounded-xl border border-border bg-background/70 p-4">
-              <div className="flex items-center justify-between text-xs text-ink-secondary">
-                <span>This Month</span>
-                <TrendingUp className="h-4 w-4 text-primary" aria-hidden="true" />
-              </div>
-              <p className="mt-2 text-2xl font-bold text-ink">
-                ${earnings.thisMonth}
-              </p>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Avg ${earnings.avgJobValue}/job
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-border bg-background/70 p-4">
-              <div className="flex items-center justify-between text-xs text-ink-secondary">
-                <span>All-Time Demo</span>
-                <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
-              </div>
-              <p className="mt-2 text-2xl font-bold text-ink">
-                ${earnings.totalCompletedDemo.toLocaleString()}
-              </p>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Direct earnings preview
-              </p>
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Quick Actions"
-            subtitle="Jump directly to key workflows."
-          />
-          <div className="space-y-2.5">
-            <Button
-              as={Link}
+      {/* Main Content Split */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-ink">Incoming Booking Requests</h2>
+            <Link
               to="/worker/requests"
-              variant="primary"
-              fullWidth
-              leftIcon={Inbox}
-              rightIcon={ArrowRight}
-              className="justify-between"
+              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:text-secondary"
             >
-              Review Requests ({stats.pendingRequests})
-            </Button>
-            <Button
-              as={Link}
-              to="/worker/bookings"
-              variant="outline"
-              fullWidth
-              leftIcon={CalendarClock}
-              rightIcon={ArrowRight}
-              className="justify-between"
-            >
-              Manage Bookings
-            </Button>
-            <Button
-              as={Link}
-              to="/worker/services"
-              variant="outline"
-              fullWidth
-              leftIcon={Briefcase}
-              rightIcon={ArrowRight}
-              className="justify-between"
-            >
-              Update My Services
-            </Button>
-            <Button
-              as={Link}
-              to="/worker/profile"
-              variant="outline"
-              fullWidth
-              leftIcon={UserCheck}
-              rightIcon={ArrowRight}
-              className="justify-between"
-            >
-              Edit Worker Profile
-            </Button>
+              View All
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
-        </Card>
-      </section>
-
-      {/* Recent Booking Requests & Upcoming Appointments */}
-      <section className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader
-            title="Recent Booking Requests"
-            subtitle="Accept or decline new direct customer requests."
-            action={
-              <Button
-                as={Link}
-                to="/worker/requests"
-                variant="ghost"
-                size="sm"
-                rightIcon={ArrowRight}
-              >
-                View All
-              </Button>
-            }
-          />
 
           {recentRequests.length === 0 ? (
             <EmptyState
               icon={Inbox}
-              title="No pending requests"
-              description="All incoming requests have been processed."
+              title="No pending booking requests"
+              description="New customer booking requests assigned to you will appear here."
             />
           ) : (
-            <div className="divide-y divide-border">
+            <div className="space-y-4">
               {recentRequests.map((req) => (
-                <div key={req.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-primary">
-                          {req.id}
-                        </span>
-                        <BookingStatusBadge status={req.status} />
-                      </div>
-                      <p className="mt-1 truncate text-sm font-semibold text-ink">
-                        {req.serviceTitle}
-                      </p>
-                      <p className="mt-0.5 text-xs text-ink-secondary">
-                        {req.customerName} (Demo) &middot; {req.requestedDate} (
-                        {req.requestedTime})
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-sm font-bold text-ink">
-                      ${req.estimatedPrice}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() => acceptRequest(req.id)}
-                    >
-                      Accept
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setDetailItem(req)}
-                    >
-                      Details
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-error hover:bg-error-light hover:text-error"
-                      onClick={() => setRejectTarget(req)}
-                    >
-                      Reject
-                    </Button>
-                  </div>
-                </div>
+                <BookingRequestCard
+                  key={req._id}
+                  request={req}
+                  busy={busyId === req._id}
+                  onAccept={handleAccept}
+                  onReject={(r) => setRejectTarget(r)}
+                  onViewDetails={(r) => setDetailItem(r)}
+                />
               ))}
             </div>
           )}
-        </Card>
+        </div>
 
-        <Card>
-          <CardHeader
-            title="Upcoming Appointments"
-            subtitle="Active confirmed, upcoming, and in-progress bookings."
-            action={
-              <Button
-                as={Link}
-                to="/worker/bookings"
-                variant="ghost"
-                size="sm"
-                rightIcon={ArrowRight}
-              >
-                All Bookings
-              </Button>
-            }
-          />
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-ink">Upcoming Schedule</h2>
+            <Link
+              to="/worker/bookings"
+              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:text-secondary"
+            >
+              Manage
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
 
           {upcomingAppointments.length === 0 ? (
             <EmptyState
-              icon={CalendarClock}
-              title="No upcoming appointments"
-              description="Accepted booking requests will appear here."
+              icon={ClipboardList}
+              title="No upcoming bookings"
+              description="Accepted and confirmed bookings will appear in your schedule."
             />
           ) : (
-            <div className="divide-y divide-border">
+            <div className="space-y-3">
               {upcomingAppointments.map((booking) => (
-                <div
-                  key={booking.id}
-                  className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+                <Card key={booking._id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
                       <span className="text-xs font-bold text-primary">
-                        {booking.id}
+                        {booking.bookingCode}
                       </span>
-                      <BookingStatusBadge status={booking.status} />
+                      <h3 className="text-sm font-semibold text-ink">
+                        {booking.serviceTitle}
+                      </h3>
                     </div>
-                    <p className="mt-1 truncate text-sm font-semibold text-ink">
-                      {booking.serviceTitle}
-                    </p>
-                    <p className="mt-0.5 text-xs text-ink-secondary">
-                      {booking.customerName} (Demo) &middot; {booking.date} (
-                      {booking.timeSlot})
-                    </p>
+                    <BookingStatusBadge status={booking.status} />
                   </div>
-
-                  <div className="flex shrink-0 items-center gap-2">
+                  <p className="text-xs text-ink-secondary">
+                    {booking.customer?.name || 'Customer'} &middot;{' '}
+                    {booking.scheduledDate
+                      ? new Date(booking.scheduledDate).toLocaleDateString()
+                      : 'TBD'}{' '}
+                    ({booking.timeSlot})
+                  </p>
+                  <div className="flex items-center justify-between pt-1">
                     <span className="text-sm font-bold text-ink">
-                      ${booking.estimatedPrice}
+                      Rs. {Number(booking.finalPrice ?? booking.estimatedPrice ?? 0).toLocaleString()}
                     </span>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => setDetailItem(booking)}
                     >
-                      View
+                      Inspect
                     </Button>
                   </div>
-                </div>
+                </Card>
               ))}
             </div>
           )}
-        </Card>
-      </section>
+
+          {/* Quick Links Card */}
+          <Card className="space-y-3">
+            <CardHeader title="Quick Portal Shortcuts" />
+            <div className="grid grid-cols-1 gap-2">
+              <Link to="/worker/services">
+                <Button variant="outline" fullWidth leftIcon={Briefcase}>
+                  Update Services & Rates
+                </Button>
+              </Link>
+              <Link to="/worker/profile">
+                <Button variant="outline" fullWidth leftIcon={UserCheck}>
+                  Update Bio, Areas & Skills
+                </Button>
+              </Link>
+              <div className="flex items-center justify-between rounded-lg bg-background px-3 py-2 text-xs text-ink-secondary">
+                <span className="inline-flex items-center gap-1.5">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                  Customer Rating
+                </span>
+                <strong className="text-ink">
+                  {Number(stats.rating || 0).toFixed(1)} / 5 ({stats.reviewsCount})
+                </strong>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
 
       <BookingDetailModal
         item={detailItem}
         isOpen={Boolean(detailItem)}
         onClose={() => setDetailItem(null)}
-        onAcceptRequest={acceptRequest}
-        onRejectRequest={setRejectTarget}
-        onMarkInProgress={(id) => transitionBookingStatus(id, 'In Progress')}
-        onMarkCompleted={(id) => transitionBookingStatus(id, 'Completed')}
-        onCancelBooking={setCancelTarget}
+        onAcceptRequest={handleAccept}
+        onRejectRequest={(r) => setRejectTarget(r)}
+        onMarkInProgress={(id) => handleTransition(id, 'IN_PROGRESS')}
+        onMarkCompleted={(id) => handleTransition(id, 'COMPLETED')}
+        onCancelBooking={(b) => setCancelTarget(b)}
       />
 
       <RejectionModal
@@ -410,9 +315,7 @@ export default function WorkerDashboardPage() {
         onClose={() => setCancelTarget(null)}
         target={cancelTarget}
         mode="cancel"
-        onConfirm={(id, reason) =>
-          transitionBookingStatus(id, 'Cancelled', reason)
-        }
+        onConfirm={(id, reason) => handleTransition(id, 'CANCELLED', reason)}
       />
     </div>
   );

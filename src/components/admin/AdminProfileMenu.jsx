@@ -1,17 +1,38 @@
 import { useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronDown, LayoutDashboard, Users, ShieldCheck, Home } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ChevronDown,
+  LayoutDashboard,
+  Users,
+  ShieldCheck,
+  Home,
+  LogOut,
+} from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useClickOutside } from '@/hooks/useClickOutside';
 
-/**
- * Admin profile dropdown in TopNav with quick console shortcuts.
- */
 export default function AdminProfileMenu() {
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const menu = useDisclosure(false);
   const containerRef = useRef(null);
 
   useClickOutside(containerRef, menu.isOpen, menu.close);
+
+  const adminName = user?.name || 'Platform Admin';
+  const initials = adminName
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const handleLogout = async () => {
+    menu.close();
+    await logout();
+    navigate('/login');
+  };
 
   return (
     <div ref={containerRef} className="relative">
@@ -23,10 +44,10 @@ export default function AdminProfileMenu() {
         className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-left transition-colors hover:bg-background"
       >
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">
-          AD
+          {initials || 'AD'}
         </span>
         <span className="hidden max-w-[115px] truncate text-sm font-medium text-ink sm:block">
-          Platform Admin
+          {adminName}
         </span>
         <ChevronDown
           className="hidden h-4 w-4 text-ink-secondary sm:block"
@@ -41,10 +62,10 @@ export default function AdminProfileMenu() {
         >
           <div className="border-b border-border px-3 py-2.5">
             <p className="truncate text-sm font-semibold text-ink">
-              Platform Operations
+              {adminName}
             </p>
             <p className="truncate text-xs text-ink-secondary">
-              Demo Admin Session
+              {user?.email || 'Administrator'}
             </p>
           </div>
 
@@ -76,9 +97,6 @@ export default function AdminProfileMenu() {
               <Users className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
               <span>Customer Directory</span>
             </Link>
-          </div>
-
-          <div className="border-t border-border pt-1">
             <Link
               to="/"
               onClick={menu.close}
@@ -88,6 +106,18 @@ export default function AdminProfileMenu() {
               <Home className="h-4 w-4" aria-hidden="true" />
               <span>Public Home</span>
             </Link>
+          </div>
+
+          <div className="border-t border-border pt-1">
+            <button
+              type="button"
+              onClick={handleLogout}
+              role="menuitem"
+              className="flex w-full min-h-[40px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-error hover:bg-error-light"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
       )}

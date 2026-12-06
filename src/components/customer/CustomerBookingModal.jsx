@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Calendar, Clock } from 'lucide-react';
+import { CheckCircle2, Calendar, Clock, AlertCircle } from 'lucide-react';
 import { Badge, Button, Input, Modal, Select } from '@/components/common';
-import { MOCK_WORKERS, SERVICE_CATEGORIES } from '@/data/customerMockData';
 import { useCustomer } from '@/context/CustomerContext';
+import { getApiErrorMessage } from '@/services/api';
 
 const TIME_SLOTS = [
   { value: '09:00 AM - 11:00 AM', label: '09:00 AM - 11:00 AM' },
@@ -12,110 +12,177 @@ const TIME_SLOTS = [
   { value: '04:00 PM - 06:00 PM', label: '04:00 PM - 06:00 PM' },
 ];
 
+const PAYMENT_OPTIONS = [
+  { value: 'CASH', label: 'Cash on Completion' },
+  { value: 'UPI', label: 'UPI on Completion (Metadata Record)' },
+];
+
 /**
- * Shared direct booking modal accessible from Dashboard, Services, Workers, and Bookings.
+ * Real API-connected booking request modal backed by POST /api/v1/bookings.
  */
 export default function CustomerBookingModal() {
-  const { bookingModal, closeBookingModal, createBooking, profile } =
-    useCustomer();
+  const {
+    bookingModal,
+    closeBookingModal,
+    createBooking,
+    addresses,
+    categories,
+    workers,
+  } = useCustomer();
 
-  const defaultAddress =
-    profile.addresses.find((a) => a.isDefault)?.street ||
-    profile.addresses[0]?.street ||
-    '';
+  const defaultAddr =
+    addresses.find((a) => a.isDefault) || addresses[0] || null;
+  const defaultAddressString = defaultAddr
+    ? `${defaultAddr.street}, ${defaultAddr.area}`
+    : '';
 
   const [form, setForm] = useState({
-    category: 'Electrician',
+    categoryId: '',
     serviceTitle: '',
     workerId: '',
-    date: '2026-12-09',
+    scheduledDate: '2026-12-10',
     timeSlot: TIME_SLOTS[0].value,
-    address: defaultAddress,
-    notes: '',
+    addressId: '',
+    serviceAddress: '',
+    paymentMethod: 'CASH',
+    description: '',
   });
-  const [createdBooking, setCreatedBooking] = useState(null);
   const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [createdBooking, setCreatedBooking] = useState(null);
 
   useEffect(() => {
     if (!bookingModal.isOpen) return;
     setCreatedBooking(null);
     setErrors({});
-    const matchedWorker = MOCK_WORKERS.find(
-      (w) => w.id === bookingModal.workerId
+    setServerError('');
+
+    const preselectedWorker = workers.find(
+      (w) => w._id === bookingModal.workerId || w.user?._id === bookingModal.workerId
     );
-    const nextCategory =
-      bookingModal.category || matchedWorker?.category || 'Electrician';
+    const initialCategoryId =
+      bookingModal.categoryId ||
+      preselectedWorker?.categories?.[0]?._id ||
+      categories[0]?._id ||
+      '';
+
+    const matchingWorkers = workers.filter(
+      (w) =>
+        w.isAvailable &&
+        (!initialCategoryId ||
+          w.categories?.some((c) => (c._id || c) === initialCategoryId))
+    );
+
+    const initialWorkerId =
+      preselectedWorker?._id || matchingWorkers[0]?._id || '';
+
+    const catObj = categories.find((c) => c._id === initialCategoryId);
 
     setForm({
-      category: nextCategory,
-      serviceTitle: bookingModal.serviceTitle || `${nextCategory} Service Visit`,
-      workerId: bookingModal.workerId || '',
-      date: '2026-12-09',
+      categoryId: initialCategoryId,
+      serviceTitle:
+        bookingModal.serviceTitle ||
+        (catObj ? `${catObj.name} Service Visit` : ''),
+      workerId: initialWorkerId,
+      scheduledDate: '2026-12-10',
       timeSlot: TIME_SLOTS[0].value,
-      address: defaultAddress,
-      notes: '',
+      addressId: defaultAddr?._id || '',
+      serviceAddress: defaultAddressString,
+      paymentMethod: 'CASH',
+      description: '',
     });
-  }, [bookingModal, defaultAddress]);
+  }, [bookingModal, categories, workers, defaultAddr, defaultAddressString]);
 
-  const categoryWorkers = MOCK_WORKERS.filter(
-    (w) => w.category === form.category
+  const categoryWorkers = workers.filter(
+    (w) =>
+      w.isAvailable &&
+      (!form.categoryId ||
+        w.categories?.some((c) => (c._id || c) === form.categoryId))
   );
 
   const workerOptions = [
-    { value: '', label: 'Best available verified professional' },
-    ...(categoryWorkers.length > 0 ? categoryWorkers : MOCK_WORKERS).map(
-      (w) => ({
-        value: w.id,
-        label: `${w.name} — ${w.profession} (From $${w.startingPrice})`,
-      })
-    ),
+    ...(categoryWorkers.length === 0
+      ? [{ value: '', label: 'No available verified workers in this category' }]
+      : [
+          { value: '', label: 'Select a verified professional' },
+          ...categoryWorkers.map((w) => ({
+            value: w._id,
+            label: `${w.user?.name || 'Professional'} — ${w.profession} (From $${w.startingPrice ?? 40})`,
+          })),
+        ]),
   ];
 
-  const categoryOptions = SERVICE_CATEGORIES.map((c) => ({
-    value: c.name,
-    label: c.name,
-  }));
+  const categoryOptions = [
+    ...(categories.length === 0
+      ? [{ value: '', label: 'No categories available' }]
+      : categories.map((c) => ({ value: c._id, label: c.name }))),
+  ];
 
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setForm((prev) => {
-      if (name === 'category') {
-        return {
-          ...prev,
-          category: value,
-          serviceTitle: `${value} Service Visit`,
-          workerId: '',
-        };
-      }
-      return { ...prev, [name]: value };
-    });
+  const handleCategoryChange = (event) => {
+    const nextCatId = event.target.value;
+    const catObj = categories.find((c) => c._id === nextCatId);
+    const firstMatchingWorker = workers.find(
+      (w) =>
+        w.isAvailable &&
+        w.categories?.some((c) => (c._id || c) === nextCatId)
+    );
+
+    setForm((prev) => ({
+      ...prev,
+      categoryId: nextCatId,
+      serviceTitle: catObj ? `${catObj.name} Service Visit` : prev.serviceTitle,
+      workerId: firstMatchingWorker?._id || '',
+    }));
+    setErrors((prev) => ({ ...prev, categoryId: undefined, workerId: undefined }));
   };
 
   const validate = () => {
     const nextErrors = {};
-    if (!form.serviceTitle.trim()) {
-      nextErrors.serviceTitle = 'Please provide a short service summary.';
+    if (!form.categoryId) nextErrors.categoryId = 'Select a service category.';
+    if (!form.workerId) {
+      nextErrors.workerId = 'Select an available verified professional.';
     }
-    if (!form.date) {
-      nextErrors.date = 'Please select a preferred date.';
+    if (!form.serviceTitle.trim() || form.serviceTitle.trim().length < 3) {
+      nextErrors.serviceTitle = 'Service summary must be at least 3 characters.';
     }
-    if (!form.address.trim() || form.address.trim().length < 5) {
-      nextErrors.address = 'Please enter a complete service address.';
+    if (!form.scheduledDate) {
+      nextErrors.scheduledDate = 'Select a preferred date.';
+    }
+    if (!form.serviceAddress.trim() || form.serviceAddress.trim().length < 5) {
+      nextErrors.serviceAddress = 'Enter a complete service address (min 5 chars).';
     }
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!validate()) return;
-    const booking = createBooking({
-      ...form,
-      serviceTitle: form.serviceTitle.trim(),
-      address: form.address.trim(),
-      notes: form.notes.trim(),
-    });
-    setCreatedBooking(booking);
+    if (!validate() || submitting) return;
+
+    setSubmitting(true);
+    setServerError('');
+    try {
+      const payload = {
+        workerId: form.workerId,
+        categoryId: form.categoryId,
+        ...(form.addressId ? { addressId: form.addressId } : {}),
+        serviceAddress: form.serviceAddress.trim(),
+        serviceTitle: form.serviceTitle.trim(),
+        description: form.description.trim(),
+        scheduledDate: form.scheduledDate,
+        timeSlot: form.timeSlot,
+        paymentMethod: form.paymentMethod,
+      };
+      const created = await createBooking(payload);
+      setCreatedBooking(created);
+    } catch (error) {
+      setServerError(
+        getApiErrorMessage(error, 'Failed to submit booking request.')
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -125,8 +192,8 @@ export default function CustomerBookingModal() {
       title={createdBooking ? 'Booking Request Sent' : 'Request Direct Service'}
       description={
         createdBooking
-          ? 'Your request has been added to My Bookings (mock preview).'
-          : 'Connect directly with a verified local professional—no intermediary fees.'
+          ? 'Your request has been saved to the backend and sent to the selected worker.'
+          : 'Connect directly with a verified local professional.'
       }
       size="md"
     >
@@ -142,8 +209,9 @@ export default function CustomerBookingModal() {
                 {createdBooking.serviceTitle}
               </p>
               <p className="mt-1 text-xs text-ink-secondary">
-                Booking ID <strong>{createdBooking.id}</strong> assigned to{' '}
-                <strong>{createdBooking.workerName}</strong>.
+                Booking Code{' '}
+                <strong>{createdBooking.bookingCode || createdBooking._id}</strong>{' '}
+                created with status <strong>{createdBooking.status}</strong>.
               </p>
             </div>
           </div>
@@ -151,7 +219,7 @@ export default function CustomerBookingModal() {
           <div className="flex flex-wrap items-center gap-4 rounded-lg border border-border bg-background p-3.5 text-xs text-ink-secondary">
             <span className="inline-flex items-center gap-1.5">
               <Calendar className="h-4 w-4 text-primary" aria-hidden="true" />
-              {createdBooking.date}
+              {createdBooking.scheduledDate}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-4 w-4 text-secondary" aria-hidden="true" />
@@ -179,10 +247,11 @@ export default function CustomerBookingModal() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Select
               label="Service Category"
-              name="category"
+              name="categoryId"
               options={categoryOptions}
-              value={form.category}
-              onChange={handleChange}
+              value={form.categoryId}
+              error={errors.categoryId}
+              onChange={handleCategoryChange}
               required
             />
             <Input
@@ -194,7 +263,7 @@ export default function CustomerBookingModal() {
                 if (errors.serviceTitle) {
                   setErrors((prev) => ({ ...prev, serviceTitle: undefined }));
                 }
-                handleChange(event);
+                setForm((prev) => ({ ...prev, serviceTitle: event.target.value }));
               }}
               placeholder="e.g. Outlet & Breaker Check"
               required
@@ -202,25 +271,35 @@ export default function CustomerBookingModal() {
           </div>
 
           <Select
-            label="Preferred Professional"
+            label="Verified Professional"
             name="workerId"
             options={workerOptions}
             value={form.workerId}
-            onChange={handleChange}
+            error={errors.workerId}
+            onChange={(event) => {
+              if (errors.workerId) {
+                setErrors((prev) => ({ ...prev, workerId: undefined }));
+              }
+              setForm((prev) => ({ ...prev, workerId: event.target.value }));
+            }}
+            required
           />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               label="Preferred Date"
-              name="date"
+              name="scheduledDate"
               type="date"
-              value={form.date}
-              error={errors.date}
+              value={form.scheduledDate}
+              error={errors.scheduledDate}
               onChange={(event) => {
-                if (errors.date) {
-                  setErrors((prev) => ({ ...prev, date: undefined }));
+                if (errors.scheduledDate) {
+                  setErrors((prev) => ({ ...prev, scheduledDate: undefined }));
                 }
-                handleChange(event);
+                setForm((prev) => ({
+                  ...prev,
+                  scheduledDate: event.target.value,
+                }));
               }}
               required
             />
@@ -229,46 +308,100 @@ export default function CustomerBookingModal() {
               name="timeSlot"
               options={TIME_SLOTS}
               value={form.timeSlot}
-              onChange={handleChange}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, timeSlot: event.target.value }))
+              }
               required
             />
           </div>
 
+          {addresses.length > 0 && (
+            <Select
+              label="Saved Address (Optional)"
+              options={[
+                { value: '', label: 'Enter a custom address below' },
+                ...addresses.map((a) => ({
+                  value: a._id,
+                  label: `${a.label} — ${a.street}, ${a.area}`,
+                })),
+              ]}
+              value={form.addressId}
+              onChange={(event) => {
+                const addrId = event.target.value;
+                const matched = addresses.find((a) => a._id === addrId);
+                setForm((prev) => ({
+                  ...prev,
+                  addressId: addrId,
+                  serviceAddress: matched
+                    ? `${matched.street}, ${matched.area}`
+                    : prev.serviceAddress,
+                }));
+              }}
+            />
+          )}
+
           <Input
             label="Service Address"
-            name="address"
-            value={form.address}
-            error={errors.address}
+            name="serviceAddress"
+            value={form.serviceAddress}
+            error={errors.serviceAddress}
             onChange={(event) => {
-              if (errors.address) {
-                setErrors((prev) => ({ ...prev, address: undefined }));
+              if (errors.serviceAddress) {
+                setErrors((prev) => ({ ...prev, serviceAddress: undefined }));
               }
-              handleChange(event);
+              setForm((prev) => ({
+                ...prev,
+                serviceAddress: event.target.value,
+              }));
             }}
             placeholder="Street address, apartment or unit"
             required
           />
 
+          <Select
+            label="Payment Method (Recorded Metadata)"
+            options={PAYMENT_OPTIONS}
+            value={form.paymentMethod}
+            onChange={(event) =>
+              setForm((prev) => ({ ...prev, paymentMethod: event.target.value }))
+            }
+          />
+
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="booking-notes" className="text-sm font-medium text-ink">
+            <label
+              htmlFor="booking-notes"
+              className="text-sm font-medium text-ink"
+            >
               Job Details (Optional)
             </label>
             <textarea
               id="booking-notes"
-              name="notes"
+              name="description"
               rows={3}
-              value={form.notes}
-              onChange={handleChange}
+              value={form.description}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, description: event.target.value }))
+              }
               placeholder="Briefly describe the issue or access instructions..."
               className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
             />
           </div>
 
+          {serverError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-error/25 bg-error-light p-3 text-xs text-error"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{serverError}</span>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border pt-4">
             <Button variant="outline" onClick={closeBookingModal}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary">
+            <Button type="submit" variant="primary" loading={submitting}>
               Submit Booking Request
             </Button>
           </div>

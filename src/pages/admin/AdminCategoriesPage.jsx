@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Layers, Plus, Edit3 } from 'lucide-react';
-import { Badge, Button, PageHeader, Select } from '@/components/common';
+import { Badge, Button, LoadingSpinner, PageHeader, Select } from '@/components/common';
 import {
   CategoryFormModal,
   ConfirmationModal,
@@ -10,25 +10,23 @@ import {
   StatusBadge,
   TableFilters,
 } from '@/components/admin';
-import { CATEGORY_ICONS } from '@/data/admin/categories';
-import { ADMIN_DEMO_NOTICE } from '@/data/admin/dashboardStats';
 import { useAdmin } from '@/context/AdminContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
+import { getCategoryIcon } from '@/utils/categoryIcons';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All Statuses' },
-  { value: 'Active', label: 'Active' },
-  { value: 'Inactive', label: 'Inactive' },
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
 ];
 
-/**
- * Admin Service Category Management (/admin/categories).
- */
 export default function AdminCategoriesPage() {
   const {
     categories,
+    bookings,
+    loading,
     addCategory,
-    updateCategory,
+    editCategory,
     toggleCategoryStatus,
   } = useAdmin();
 
@@ -37,17 +35,27 @@ export default function AdminCategoriesPage() {
 
   const formModal = useDisclosure(false);
   const [editingCategory, setEditingCategory] = useState(null);
-  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [statusTarget, setStatusTarget] = useState(null);
+
+  const bookingsByCategory = useMemo(() => {
+    const counts = new Map();
+    bookings.forEach((b) => {
+      const id = b.category?._id || b.category;
+      if (!id) return;
+      counts.set(id, (counts.get(id) || 0) + 1);
+    });
+    return counts;
+  }, [bookings]);
 
   const filteredCategories = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return categories.filter((cat) => {
-      if (statusFilter && cat.status !== statusFilter) return false;
+      if (statusFilter === 'active' && cat.isActive === false) return false;
+      if (statusFilter === 'inactive' && cat.isActive !== false) return false;
       if (!query) return true;
-      return [cat.id, cat.name, cat.description]
-        .join(' ')
-        .toLowerCase()
-        .includes(query);
+      return [cat.name, cat.description, ...(cat.popularTags || [])]
+        .filter(Boolean)
+        .some((v) => v.toLowerCase().includes(query));
     });
   }, [categories, searchQuery, statusFilter]);
 
@@ -61,17 +69,12 @@ export default function AdminCategoriesPage() {
     formModal.open();
   };
 
-  const handleSave = (data) => {
+  const handleSaveCategory = async (payload) => {
     if (editingCategory) {
-      updateCategory(editingCategory.id, data);
+      await editCategory(editingCategory._id, payload);
     } else {
-      addCategory(data);
+      await addCategory(payload);
     }
-  };
-
-  const handleReset = () => {
-    setSearchQuery('');
-    setStatusFilter('');
   };
 
   const columns = [
@@ -79,51 +82,44 @@ export default function AdminCategoriesPage() {
       key: 'name',
       label: 'Category',
       render: (row) => {
-        const Icon = CATEGORY_ICONS[row.iconKey] || CATEGORY_ICONS.Wrench;
+        const Icon = getCategoryIcon(row.iconKey);
         return (
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-light text-primary">
               <Icon className="h-5 w-5" aria-hidden="true" />
             </span>
-            <div className="min-w-0">
+            <div>
               <p className="font-semibold text-ink">{row.name}</p>
-              <p className="text-xs text-ink-secondary">{row.id}</p>
+              <p className="line-clamp-1 text-xs text-ink-secondary">
+                {row.description}
+              </p>
             </div>
           </div>
         );
       },
     },
     {
-      key: 'imageUrl',
-      label: 'Preview',
+      key: 'startingPrice',
+      label: 'Base Rate',
       render: (row) => (
-        <img
-          src={row.imageUrl}
-          alt={row.name}
-          className="h-10 w-20 rounded-md border border-border object-cover"
-        />
+        <span className="font-semibold text-ink">
+          Rs. {Number(row.startingPrice ?? 0).toLocaleString()}
+        </span>
       ),
     },
     {
-      key: 'description',
-      label: 'Description',
+      key: 'bookingsCount',
+      label: 'Bookings',
       render: (row) => (
-        <p className="max-w-xs line-clamp-2 text-xs text-ink-secondary">
-          {row.description}
-        </p>
+        <span className="text-xs font-semibold text-ink">
+          {bookingsByCategory.get(row._id) || 0}
+        </span>
       ),
     },
     {
-      key: 'workersCount',
-      label: 'Registered Workers',
-      render: (row) => (
-        <span className="font-semibold text-ink">{row.workersCount}</span>
-      ),
-    },
-    {
-      key: 'status',
+      key: 'isActive',
       label: 'Status',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <StatusBadge status={row.isActive !== false} />,
     },
     {
       key: 'actions',
@@ -139,72 +135,71 @@ export default function AdminCategoriesPage() {
           >
             Edit
           </Button>
-          {row.status === 'Active' ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-error hover:bg-error-light hover:text-error"
-              onClick={() => setDeactivateTarget(row)}
-            >
-              Deactivate
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-success hover:bg-success-light hover:text-success"
-              onClick={() => toggleCategoryStatus(row.id, 'Active')}
-            >
-              Activate
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant={row.isActive !== false ? 'ghost' : 'secondary'}
+            className={
+              row.isActive !== false ? 'text-error hover:bg-error-light' : ''
+            }
+            onClick={() => setStatusTarget(row)}
+          >
+            {row.isActive !== false ? 'Deactivate' : 'Activate'}
+          </Button>
         </div>
       ),
     },
   ];
 
+  if (loading && categories.length === 0) {
+    return (
+      <div className="py-20">
+        <LoadingSpinner size="lg" text="Loading service categories..." />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Service Categories"
-        description={ADMIN_DEMO_NOTICE}
+        description="Create, edit, and control active service categories published across the platform."
         badge={<Badge variant="primary">{categories.length} Categories</Badge>}
         actions={
-          <Button variant="primary" leftIcon={Plus} onClick={handleOpenCreate}>
+          <Button leftIcon={Plus} onClick={handleOpenCreate}>
             Add Category
           </Button>
         }
       />
 
-      <TableFilters
-        hasActiveFilters={Boolean(searchQuery || statusFilter)}
-        onReset={handleReset}
-      >
+      <TableFilters>
         <SearchInput
           value={searchQuery}
           onChange={setSearchQuery}
-          placeholder="Search category name or description..."
-          ariaLabel="Search categories"
-          className="sm:col-span-2"
+          placeholder="Search category name, description, tags..."
+          className="flex-1"
         />
         <Select
-          ariaLabel="Filter by category status"
           options={STATUS_OPTIONS}
           value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="w-full sm:w-48"
         />
       </TableFilters>
 
       <DataTable
         columns={columns}
         data={filteredCategories}
+        keyExtractor={(row) => row._id}
         emptyState={
           <EmptyState
             icon={Layers}
-            title="No matching service categories"
-            description="Adjust your search or status filter, or add a new category."
-            actionLabel="Reset Filters"
-            onAction={handleReset}
+            title="No service categories found"
+            description="Create a service category or adjust your filter."
+            action={
+              <Button leftIcon={Plus} onClick={handleOpenCreate}>
+                Add Category
+              </Button>
+            }
           />
         }
       />
@@ -212,24 +207,33 @@ export default function AdminCategoriesPage() {
       <CategoryFormModal
         isOpen={formModal.isOpen}
         onClose={formModal.close}
-        onSave={handleSave}
+        onSave={handleSaveCategory}
         initialCategory={editingCategory}
         existingCategories={categories}
       />
 
       <ConfirmationModal
-        isOpen={Boolean(deactivateTarget)}
-        onClose={() => setDeactivateTarget(null)}
-        title="Deactivate Service Category"
-        description={
-          deactivateTarget
-            ? `${deactivateTarget.name} (${deactivateTarget.id})`
+        isOpen={Boolean(statusTarget)}
+        onClose={() => setStatusTarget(null)}
+        title={
+          statusTarget?.isActive !== false
+            ? 'Deactivate Category'
+            : 'Activate Category'
+        }
+        message={
+          statusTarget
+            ? `Are you sure you want to ${
+                statusTarget.isActive !== false ? 'deactivate' : 'activate'
+              } "${statusTarget.name}"?`
             : ''
         }
-        message="Deactivating hides this category from new listings while preserving historical worker and booking records (preferred over permanent deletion)."
-        confirmLabel="Deactivate Category"
-        confirmVariant="danger"
-        onConfirm={() => toggleCategoryStatus(deactivateTarget.id, 'Inactive')}
+        confirmLabel={
+          statusTarget?.isActive !== false ? 'Deactivate' : 'Activate'
+        }
+        confirmVariant={
+          statusTarget?.isActive !== false ? 'danger' : 'primary'
+        }
+        onConfirm={() => toggleCategoryStatus(statusTarget._id)}
       />
     </div>
   );

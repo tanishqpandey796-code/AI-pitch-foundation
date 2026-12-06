@@ -1,26 +1,44 @@
 import { useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronDown, UserCircle, CalendarCheck, Home } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ChevronDown,
+  UserCircle,
+  CalendarCheck,
+  Home,
+  LogOut,
+} from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { useCustomer } from '@/context/CustomerContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useClickOutside } from '@/hooks/useClickOutside';
 
 /**
- * Customer avatar trigger and dropdown menu in the top header.
+ * Customer avatar trigger and dropdown menu wired to real AuthContext & CustomerContext.
  */
 export default function CustomerProfileMenu() {
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const { profile } = useCustomer();
   const menu = useDisclosure(false);
   const containerRef = useRef(null);
 
   useClickOutside(containerRef, menu.isOpen, menu.close);
 
-  const initials = profile.fullName
+  const displayName = profile?.name || user?.name || 'Customer';
+  const displayEmail = profile?.email || user?.email || '';
+
+  const initials = displayName
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join('');
+
+  const handleLogout = async () => {
+    menu.close();
+    await logout();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <div ref={containerRef} className="relative">
@@ -35,7 +53,7 @@ export default function CustomerProfileMenu() {
           {initials}
         </span>
         <span className="hidden max-w-[110px] truncate text-sm font-medium text-ink sm:block">
-          {profile.fullName}
+          {displayName}
         </span>
         <ChevronDown
           className="hidden h-4 w-4 text-ink-secondary sm:block"
@@ -50,10 +68,10 @@ export default function CustomerProfileMenu() {
         >
           <div className="border-b border-border px-3 py-2.5">
             <p className="truncate text-sm font-semibold text-ink">
-              {profile.fullName}
+              {displayName}
             </p>
             <p className="truncate text-xs text-ink-secondary">
-              {profile.email}
+              {displayEmail}
             </p>
           </div>
 
@@ -88,6 +106,15 @@ export default function CustomerProfileMenu() {
               <Home className="h-4 w-4" aria-hidden="true" />
               <span>Public Home</span>
             </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              role="menuitem"
+              className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-error hover:bg-error-light"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
       )}

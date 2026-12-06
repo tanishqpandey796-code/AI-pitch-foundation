@@ -1,81 +1,94 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Modal, Select } from '@/components/common';
+import { Button, Modal, Select } from '@/components/common';
 import StatusBadge from './StatusBadge';
 
 const REPORT_STATUS_OPTIONS = [
-  { value: 'Open', label: 'Open' },
-  { value: 'Under Review', label: 'Under Review' },
-  { value: 'Resolved', label: 'Resolved' },
-  { value: 'Rejected', label: 'Rejected' },
+  { value: 'OPEN', label: 'Open' },
+  { value: 'UNDER_REVIEW', label: 'Under Review' },
+  { value: 'RESOLVED', label: 'Resolved' },
+  { value: 'REJECTED', label: 'Rejected' },
 ];
 
-/**
- * Complaint/Report inspection modal allowing Admin to update local report status,
- * internal notes, and resolution reason.
- */
 export default function ReportDetailsModal({
   report,
   isOpen,
   onClose,
   onSave,
 }) {
-  const [status, setStatus] = useState('Open');
+  const [status, setStatus] = useState('OPEN');
   const [adminNotes, setAdminNotes] = useState('');
   const [resolutionReason, setResolutionReason] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !report) return;
-    setStatus(report.status);
+    setStatus(report.status || 'OPEN');
     setAdminNotes(report.adminNotes || '');
     setResolutionReason(report.resolutionReason || '');
     setError('');
+    setSubmitting(false);
   }, [isOpen, report]);
 
   if (!report) return null;
 
-  const requiresResolution = status === 'Resolved' || status === 'Rejected';
+  const requiresResolution = status === 'RESOLVED' || status === 'REJECTED';
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (requiresResolution && !resolutionReason.trim()) {
-      setError('Please record a resolution/closing reason for Resolved or Rejected reports.');
+    if (requiresResolution && resolutionReason.trim().length < 3) {
+      setError('Please record a resolution reason (at least 3 characters) for Resolved/Rejected reports.');
       return;
     }
-    onSave?.(report.id, {
-      status,
-      adminNotes: adminNotes.trim(),
-      resolutionReason: resolutionReason.trim(),
-    });
-    onClose?.();
+    setSubmitting(true);
+    try {
+      await onSave?.(report._id, {
+        status,
+        adminNotes: adminNotes.trim(),
+        resolutionReason: resolutionReason.trim(),
+      });
+      onClose?.();
+    } catch (err) {
+      setError(err?.message || 'Failed to save report update.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`${report.id} — ${report.category}`}
-      description={`Submitted ${report.dateSubmitted} • Booking Ref ${report.bookingRef}`}
+      title={`${report.reportCode} — ${report.category}`}
+      description={`Submitted ${
+        report.createdAt ? new Date(report.createdAt).toLocaleDateString() : ''
+      } • Booking Ref ${report.booking?.bookingCode || 'N/A'}`}
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <StatusBadge status={report.status} />
-          <Badge variant="neutral">Demo Complaint Record</Badge>
+          <span className="text-xs text-ink-secondary">{report.reportCode}</span>
         </div>
 
         <div className="grid gap-3 rounded-xl border border-border bg-background p-4 text-xs sm:grid-cols-2">
           <div>
             <span className="text-ink-secondary">Customer:</span>
             <p className="mt-0.5 font-semibold text-ink">
-              {report.customerName} ({report.customerId})
+              {report.customer?.name || 'Customer'}
             </p>
+            {report.customer?.email && (
+              <p className="text-ink-secondary">{report.customer.email}</p>
+            )}
           </div>
           <div>
             <span className="text-ink-secondary">Worker:</span>
             <p className="mt-0.5 font-semibold text-ink">
-              {report.workerName} ({report.workerId})
+              {report.worker?.name || 'Worker'}
             </p>
+            {report.worker?.email && (
+              <p className="text-ink-secondary">{report.worker.email}</p>
+            )}
           </div>
         </div>
 
@@ -99,54 +112,40 @@ export default function ReportDetailsModal({
         />
 
         <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="admin-notes"
-            className="text-sm font-medium text-ink"
-          >
-            Admin Notes (Internal Demo Log)
-          </label>
+          <label className="text-sm font-medium text-ink">Admin Notes</label>
           <textarea
-            id="admin-notes"
             rows={2}
             value={adminNotes}
-            onChange={(event) => setAdminNotes(event.target.value)}
-            placeholder="Record internal review observations..."
-            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            onChange={(e) => setAdminNotes(e.target.value)}
+            placeholder="Internal investigation notes..."
+            className="w-full rounded-lg border border-border px-3.5 py-2 text-sm text-ink focus:border-primary focus:outline-none"
           />
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="resolution-reason"
-            className="text-sm font-medium text-ink"
-          >
-            Resolution / Closing Reason
-            {requiresResolution && (
-              <span className="ml-1 text-error" aria-hidden="true">
-                *
-              </span>
-            )}
+          <label className="text-sm font-medium text-ink">
+            Resolution Reason {requiresResolution ? '*' : '(Optional)'}
           </label>
           <textarea
-            id="resolution-reason"
             rows={2}
             value={resolutionReason}
-            onChange={(event) => {
-              setResolutionReason(event.target.value);
+            onChange={(e) => {
+              setResolutionReason(e.target.value);
               if (error) setError('');
             }}
-            placeholder="Record final outcome or closing reason..."
-            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            placeholder="Summary of administrative resolution..."
+            className="w-full rounded-lg border border-border px-3.5 py-2 text-sm text-ink focus:border-primary focus:outline-none"
           />
-          {error && <p className="text-xs text-error">{error}</p>}
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-border pt-4">
-          <Button variant="outline" onClick={onClose}>
+        {error && <p className="text-xs text-error">{error}</p>}
+
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary">
-            Update Report
+          <Button type="submit" disabled={submitting}>
+            {submitting ? 'Saving...' : 'Update Report'}
           </Button>
         </div>
       </form>

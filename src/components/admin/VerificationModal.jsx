@@ -8,7 +8,7 @@ const ACTION_CONFIG = {
     variant: 'primary',
     requireReason: false,
     noteLabel: 'Verification Note (Optional)',
-    placeholder: 'e.g. Demo credentials checked.',
+    placeholder: 'e.g. Credentials and profile verified.',
   },
   reject: {
     title: 'Reject Worker Verification',
@@ -23,8 +23,8 @@ const ACTION_CONFIG = {
     label: 'Send Document Request',
     variant: 'primary',
     requireReason: true,
-    noteLabel: 'Requested Documents / Note',
-    placeholder: 'Specify which demo document placeholder is needed...',
+    noteLabel: 'Requested Information / Note',
+    placeholder: 'Specify what details or documents are required...',
   },
   suspend: {
     title: 'Suspend Worker Account',
@@ -36,7 +36,7 @@ const ACTION_CONFIG = {
   },
   reactivate: {
     title: 'Reactivate Worker Account',
-    label: 'Reactivate Worker',
+    label: 'Reactivate & Verify Worker',
     variant: 'secondary',
     requireReason: false,
     noteLabel: 'Reactivation Note (Optional)',
@@ -44,9 +44,6 @@ const ACTION_CONFIG = {
   },
 };
 
-/**
- * Modal for Admin worker verification and account moderation actions.
- */
 export default function VerificationModal({
   isOpen,
   onClose,
@@ -56,26 +53,37 @@ export default function VerificationModal({
 }) {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setNote('');
       setError('');
+      setSubmitting(false);
     }
   }, [isOpen, worker, actionType]);
 
   if (!worker) return null;
 
   const cfg = ACTION_CONFIG[actionType] || ACTION_CONFIG.approve;
+  const workerName = worker.user?.name || 'Worker';
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (cfg.requireReason && !note.trim()) {
-      setError('Please enter a reason/note before confirming.');
+    const trimmed = note.trim();
+    if (cfg.requireReason && trimmed.length < 3) {
+      setError('Please enter at least 3 characters before confirming.');
       return;
     }
-    onSubmit?.(worker.id, actionType, note.trim());
-    onClose?.();
+    setSubmitting(true);
+    try {
+      await onSubmit?.(worker._id, actionType, trimmed);
+      onClose?.();
+    } catch (err) {
+      setError(err?.message || 'Action failed.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -83,7 +91,7 @@ export default function VerificationModal({
       isOpen={isOpen}
       onClose={onClose}
       title={cfg.title}
-      description={`${worker.name} (${worker.id}) — ${worker.profession}`}
+      description={`${workerName} — ${worker.profession}`}
       size="sm"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -105,17 +113,17 @@ export default function VerificationModal({
               if (error) setError('');
             }}
             placeholder={cfg.placeholder}
-            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-primary focus:outline-none"
           />
           {error && <p className="text-xs text-error">{error}</p>}
         </div>
 
         <div className="flex justify-end gap-2.5 border-t border-border pt-4">
-          <Button variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant={cfg.variant}>
-            {cfg.label}
+          <Button type="submit" variant={cfg.variant} disabled={submitting}>
+            {submitting ? 'Submitting...' : cfg.label}
           </Button>
         </div>
       </form>

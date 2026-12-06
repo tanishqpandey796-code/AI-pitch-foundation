@@ -1,27 +1,17 @@
 import { Badge } from '@/components/common';
+import {
+  BOOKING_STATUS_BADGE_VARIANT,
+  formatBookingStatus,
+} from '@/utils/statusFormat';
 
-const STATUS_VARIANT_MAP = {
-  Pending: 'primary',
-  Accepted: 'secondary',
-  Confirmed: 'success',
-  Upcoming: 'primary',
-  'In Progress': 'secondary',
-  Completed: 'neutral',
-  Cancelled: 'error',
-  Rejected: 'error',
-};
-
-/**
- * Uniform status badge across Worker requests, bookings, and detail modals.
- */
 export default function BookingStatusBadge({ status, className }) {
   return (
     <Badge
-      variant={STATUS_VARIANT_MAP[status] || 'neutral'}
+      variant={BOOKING_STATUS_BADGE_VARIANT[status] || 'neutral'}
       dot
       className={className}
     >
-      {status}
+      {formatBookingStatus(status)}
     </Badge>
   );
 }

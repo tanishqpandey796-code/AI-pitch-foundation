@@ -14,6 +14,7 @@ export default function NotificationDropdown({
   ariaLabel = 'Notifications',
   badgeClassName = 'bg-secondary',
   items = [],
+  emptyMessage = 'No live notifications available yet.',
   onMarkAllRead,
   onItemClick,
 }) {
@@ -67,61 +68,67 @@ export default function NotificationDropdown({
           </div>
 
           <div className="max-h-72 divide-y divide-border overflow-y-auto">
-            {items.map((item) => {
-              const content = (
-                <>
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-semibold text-ink">
-                      {item.title}
+            {items.length === 0 ? (
+              <p className="px-4 py-6 text-center text-xs text-ink-secondary">
+                {emptyMessage}
+              </p>
+            ) : (
+              items.map((item) => {
+                const content = (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-semibold text-ink">
+                        {item.title}
+                      </p>
+                      {item.unread && (
+                        <span
+                          className="mt-1 h-2 w-2 shrink-0 rounded-full bg-secondary"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                      {item.message}
                     </p>
-                    {item.unread && (
-                      <span
-                        className="mt-1 h-2 w-2 shrink-0 rounded-full bg-secondary"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                    {item.message}
-                  </p>
-                  <p className="mt-1 text-[11px] text-ink-secondary/80">
-                    {item.time}
-                  </p>
-                </>
-              );
+                    <p className="mt-1 text-[11px] text-ink-secondary/80">
+                      {item.time}
+                    </p>
+                  </>
+                );
 
-              const sharedClass = cn(
-                'block w-full px-4 py-3 text-left transition-colors hover:bg-background',
-                item.unread && 'bg-primary-light/40'
-              );
+                const sharedClass = cn(
+                  'block w-full px-4 py-3 text-left transition-colors hover:bg-background',
+                  item.unread && 'bg-primary-light/40'
+                );
 
-              if (item.to) {
+                if (item.to) {
+                  return (
+                    <Link
+                      key={item.id}
+                      to={item.to}
+                      onClick={() => {
+                        onItemClick?.(item.id);
+                        menu.close();
+                      }}
+                      className={sharedClass}
+                    >
+                      {content}
+                    </Link>
+                  );
+                }
+
                 return (
-                  <Link
+                  <button
                     key={item.id}
-                    to={item.to}
-                    onClick={() => {
-                      onItemClick?.(item.id);
-                      menu.close();
-                    }}
+                    type="button"
+                    onClick={() => onItemClick?.(item.id)}
                     className={sharedClass}
                   >
                     {content}
-                  </Link>
+                  </button>
                 );
-              }
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onItemClick?.(item.id)}
-                  className={sharedClass}
-                >
-                  {content}
-                </button>
-              );
-            })}
+              })
+            )}
           </div>
         </div>
       )}

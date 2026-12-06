@@ -1,14 +1,10 @@
 import { Calendar, Clock, CreditCard, CheckCircle2 } from 'lucide-react';
-import { Badge, Button, Modal } from '@/components/common';
+import { Button, Modal } from '@/components/common';
 import { VALID_BOOKING_TRANSITIONS } from '@/context/WorkerContext';
+import { formatBookingStatus } from '@/utils/statusFormat';
 import BookingStatusBadge from './BookingStatusBadge';
 import CustomerInfoCard from './CustomerInfoCard';
 
-/**
- * Full detail modal for both pending requests and confirmed/past bookings.
- * Displays customer info, description, payment method (demo), status timeline,
- * and valid action transitions.
- */
 export default function BookingDetailModal({
   item,
   isOpen,
@@ -21,18 +17,19 @@ export default function BookingDetailModal({
 }) {
   if (!item) return null;
 
-  const isPendingRequest = item.status === 'Pending';
+  const isPendingRequest = item.status === 'PENDING';
   const allowedNext = VALID_BOOKING_TRANSITIONS[item.status] || [];
-  const dateLabel = item.date || item.requestedDate;
-  const timeLabel = item.timeSlot || item.requestedTime;
-  const priceLabel = item.finalPrice ?? item.estimatedPrice;
+  const dateLabel = item.scheduledDate
+    ? new Date(item.scheduledDate).toLocaleDateString()
+    : 'TBD';
+  const priceLabel = item.finalPrice ?? item.estimatedPrice ?? 0;
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`${item.id} — ${item.serviceTitle}`}
-      description={`${item.serviceCategory} • Demo booking detail view`}
+      title={`${item.bookingCode} — ${item.serviceTitle}`}
+      description={item.category?.name || 'Service Booking'}
       size="lg"
       footer={
         <>
@@ -54,7 +51,7 @@ export default function BookingDetailModal({
               <Button
                 variant="primary"
                 onClick={() => {
-                  onAcceptRequest?.(item.id);
+                  onAcceptRequest?.(item._id);
                   onClose();
                 }}
               >
@@ -63,7 +60,7 @@ export default function BookingDetailModal({
             </>
           )}
 
-          {!isPendingRequest && allowedNext.includes('Cancelled') && (
+          {!isPendingRequest && allowedNext.includes('CANCELLED') && (
             <Button
               variant="ghost"
               className="text-error hover:bg-error-light hover:text-error"
@@ -76,23 +73,23 @@ export default function BookingDetailModal({
             </Button>
           )}
 
-          {!isPendingRequest && allowedNext.includes('In Progress') && (
+          {!isPendingRequest && allowedNext.includes('IN_PROGRESS') && (
             <Button
               variant="secondary"
               onClick={() => {
-                onMarkInProgress?.(item.id);
+                onMarkInProgress?.(item._id);
                 onClose();
               }}
             >
-              Mark as In Progress
+              Start Job
             </Button>
           )}
 
-          {!isPendingRequest && allowedNext.includes('Completed') && (
+          {!isPendingRequest && allowedNext.includes('COMPLETED') && (
             <Button
               variant="primary"
               onClick={() => {
-                onMarkCompleted?.(item.id);
+                onMarkCompleted?.(item._id);
                 onClose();
               }}
             >
@@ -103,114 +100,96 @@ export default function BookingDetailModal({
       }
     >
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-4 py-3">
+          <div className="flex items-center gap-2.5">
             <BookingStatusBadge status={item.status} />
-            <Badge variant="neutral">{item.serviceCategory}</Badge>
-          </div>
-          <span className="text-base font-bold text-ink">
-            ${priceLabel}{' '}
-            <span className="text-xs font-normal text-ink-secondary">
-              ({item.finalPrice ? 'Final' : 'Estimated'})
+            <span className="text-xs text-ink-secondary">
+              {item.paymentMethod || 'CASH'}
             </span>
-          </span>
+          </div>
+          <div className="text-right">
+            <span className="text-xs text-ink-secondary">
+              {item.finalPrice != null ? 'Final Price' : 'Estimated Price'}
+            </span>
+            <p className="text-lg font-bold text-ink">
+              Rs. {Number(priceLabel).toLocaleString()}
+            </p>
+          </div>
         </div>
 
-        {/* Customer Details */}
-        <div className="rounded-xl border border-border bg-background p-4">
-          <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-            Customer Details (Demo)
-          </p>
-          <CustomerInfoCard
-            name={item.customerName}
-            photo={item.customerPhoto}
-            location={item.customerLocation}
-            address={item.address}
-            phoneMask={item.customerPhoneMask}
-          />
+        <CustomerInfoCard
+          name={item.customer?.name || 'Customer'}
+          photo={item.customer?.avatarUrl}
+          address={item.serviceAddress}
+          phone={item.customer?.phone}
+        />
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-border p-3 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+              <Calendar className="h-3.5 w-3.5 text-primary" />
+              Scheduled Date
+            </span>
+            <p className="mt-1 font-semibold text-ink">{dateLabel}</p>
+          </div>
+          <div className="rounded-xl border border-border p-3 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+              <Clock className="h-3.5 w-3.5 text-secondary" />
+              Time Slot
+            </span>
+            <p className="mt-1 font-semibold text-ink">{item.timeSlot}</p>
+          </div>
+          <div className="rounded-xl border border-border p-3 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+              <CreditCard className="h-3.5 w-3.5 text-primary" />
+              Payment Method
+            </span>
+            <p className="mt-1 font-semibold text-ink">{item.paymentMethod || 'CASH'}</p>
+          </div>
         </div>
 
-        {/* Service Description & Schedule */}
-        <div className="space-y-3">
+        {item.description && (
           <div>
             <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-              Service Description
+              Job Description
             </h4>
-            <p className="mt-1 text-sm leading-relaxed text-ink">
+            <p className="mt-1.5 text-sm leading-relaxed text-ink">
               {item.description}
             </p>
           </div>
+        )}
 
-          <div className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-2">
-            <div className="flex items-center gap-2 text-xs text-ink-secondary">
-              <Calendar className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span>
-                Date: <strong className="text-ink">{dateLabel}</strong>
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-ink-secondary">
-              <Clock className="h-4 w-4 text-secondary" aria-hidden="true" />
-              <span>
-                Time Slot: <strong className="text-ink">{timeLabel}</strong>
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-ink-secondary sm:col-span-2">
-              <CreditCard className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span>
-                Payment Method:{' '}
-                <strong className="text-ink">{item.paymentMethod}</strong>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {item.attachmentPreview && (
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-              Attachment Preview
-            </h4>
-            <div className="mt-2 overflow-hidden rounded-xl border border-border bg-background p-2">
-              <img
-                src={item.attachmentPreview.url}
-                alt={item.attachmentPreview.caption}
-                className="max-h-52 w-full rounded-lg object-contain"
-              />
-              <p className="mt-1.5 text-center text-xs text-ink-secondary">
-                {item.attachmentPreview.caption}
-              </p>
-            </div>
+        {(item.rejectionReason || item.cancellationReason) && (
+          <div className="rounded-xl border border-error/25 bg-error-light px-4 py-3 text-xs text-error">
+            <span className="font-semibold">
+              {item.rejectionReason ? 'Rejection Reason: ' : 'Cancellation Reason: '}
+            </span>
+            {item.rejectionReason || item.cancellationReason}
           </div>
         )}
 
-        {/* Status Timeline */}
-        {item.timeline?.length > 0 && (
+        {Array.isArray(item.statusHistory) && item.statusHistory.length > 0 && (
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-              Status Timeline &amp; History
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+              Status History
             </h4>
-            <ol className="mt-3 space-y-3 border-l-2 border-border pl-4">
-              {item.timeline.map((entry, idx) => (
-                <li key={`${entry.step}-${idx}`} className="relative">
-                  <span
-                    className="absolute -left-[21px] top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-surface ring-2 ring-secondary"
-                    aria-hidden="true"
-                  >
-                    <CheckCircle2 className="h-3 w-3 text-secondary" />
+            <div className="space-y-2">
+              {item.statusHistory.map((entry, idx) => (
+                <div
+                  key={`${entry.status}-${idx}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-secondary" />
+                    {formatBookingStatus(entry.status)}
+                    {entry.reason ? ` — ${entry.reason}` : ''}
                   </span>
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="text-xs font-semibold text-ink">
-                      {entry.step}
-                    </span>
-                    <span className="text-[11px] text-ink-secondary">
-                      {entry.timestamp}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-ink-secondary">
-                    {entry.note}
-                  </p>
-                </li>
+                  <span className="text-ink-secondary">
+                    {entry.changedAt ? new Date(entry.changedAt).toLocaleString() : ''}
+                  </span>
+                </div>
               ))}
-            </ol>
+            </div>
           </div>
         )}
       </div>

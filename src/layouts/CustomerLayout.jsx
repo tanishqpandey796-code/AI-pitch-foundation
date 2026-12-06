@@ -6,8 +6,9 @@ import {
   CalendarCheck,
   UserCircle,
   Home,
+  AlertCircle,
 } from 'lucide-react';
-import { Sidebar, TopNav, ResponsiveNav } from '@/components/common';
+import { Button, Sidebar, TopNav, ResponsiveNav } from '@/components/common';
 import {
   LocationSelector,
   NotificationMenu,
@@ -15,7 +16,7 @@ import {
   MobileBottomNav,
   CustomerBookingModal,
 } from '@/components/customer';
-import { CustomerProvider } from '@/context/CustomerContext';
+import { CustomerProvider, useCustomer } from '@/context/CustomerContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
 
 const CUSTOMER_NAV_ITEMS = [
@@ -28,6 +29,7 @@ const CUSTOMER_NAV_ITEMS = [
 
 function CustomerLayoutShell() {
   const mobileMenu = useDisclosure(false);
+  const { error, reloadCustomerData } = useCustomer();
 
   const sidebarFooter = (
     <Link
@@ -81,6 +83,21 @@ function CustomerLayoutShell() {
         </div>
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-8">
+          {error && (
+            <div
+              role="alert"
+              className="mb-5 flex flex-col gap-3 rounded-xl border border-error/25 bg-error-light px-4 py-3 text-xs text-error sm:flex-row sm:items-center sm:justify-between sm:text-sm"
+            >
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+              <Button size="sm" variant="outline" onClick={reloadCustomerData}>
+                Retry
+              </Button>
+            </div>
+          )}
+
           <Outlet />
         </main>
       </div>

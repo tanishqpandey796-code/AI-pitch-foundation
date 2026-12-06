@@ -1,7 +1,17 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ShieldCheck, User, Mail, Lock, Info } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ShieldCheck,
+  User,
+  Mail,
+  Phone,
+  Lock,
+  Briefcase,
+  AlertCircle,
+} from 'lucide-react';
 import { Button, Card, Input, Select } from '@/components/common';
+import { getRoleHomePath, useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/services/api';
 
 const ROLE_OPTIONS = [
   { value: 'customer', label: 'Customer (Book local services)' },
@@ -9,27 +19,86 @@ const ROLE_OPTIONS = [
 ];
 
 /**
- * Registration page shell. Account creation API will be connected later.
+ * Real backend registration page connected to POST /api/v1/auth/register.
+ * Public admin registration is strictly disallowed.
  */
 export default function RegisterPage() {
+  const navigate = useNavigate();
+  const { register, isAuthenticated, user } = useAuth();
+
   const [formState, setFormState] = useState({
-    fullName: '',
+    name: '',
     email: '',
+    phone: '',
     role: 'customer',
+    profession: '',
     password: '',
   });
-  const [notice, setNotice] = useState('');
+  const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isAuthenticated && user) {
+      navigate(getRoleHomePath(user.role), { replace: true });
+    }
+  }, [isAuthenticated, user, navigate]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
     setFormState((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) {
+      setErrors((prev) => ({ ...prev, [name]: undefined }));
+    }
+    if (serverError) setServerError('');
   };
 
-  const handleSubmit = (event) => {
+  const validate = () => {
+    const next = {};
+    if (!formState.name.trim() || formState.name.trim().length < 2) {
+      next.name = 'Full name must be at least 2 characters.';
+    }
+    if (
+      !formState.email.trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formState.email)
+    ) {
+      next.email = 'Enter a valid email address.';
+    }
+    if (!formState.phone.trim() || formState.phone.trim().length < 7) {
+      next.phone = 'Phone number must be at least 7 characters.';
+    }
+    if (!formState.password || formState.password.length < 8) {
+      next.password = 'Password must be at least 8 characters.';
+    }
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    setNotice(
-      'Registration UI is ready. Backend registration endpoints are not connected in this foundation build.'
-    );
+    if (!validate() || submitting) return;
+
+    setSubmitting(true);
+    setServerError('');
+    try {
+      const payload = {
+        name: formState.name.trim(),
+        email: formState.email.trim(),
+        phone: formState.phone.trim(),
+        password: formState.password,
+        role: formState.role === 'worker' ? 'worker' : 'customer',
+      };
+      if (payload.role === 'worker' && formState.profession.trim()) {
+        payload.profession = formState.profession.trim();
+      }
+
+      const registeredUser = await register(payload);
+      navigate(getRoleHomePath(registeredUser.role), { replace: true });
+    } catch (error) {
+      setServerError(getApiErrorMessage(error, 'Registration failed.'));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -48,19 +117,21 @@ export default function RegisterPage() {
             Create your account
           </h1>
           <p className="mt-1.5 text-sm text-ink-secondary">
-            Join the direct local services platform as a customer or professional.
+            Join the direct local services platform as a customer or
+            professional.
           </p>
         </div>
 
         <Card padding="lg">
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <Input
               label="Full name"
-              name="fullName"
+              name="name"
               type="text"
               placeholder="Alex Morgan"
               leftIcon={User}
-              value={formState.fullName}
+              value={formState.name}
+              error={errors.name}
               onChange={handleChange}
               required
             />
@@ -72,6 +143,19 @@ export default function RegisterPage() {
               placeholder="name@example.com"
               leftIcon={Mail}
               value={formState.email}
+              error={errors.email}
+              onChange={handleChange}
+              required
+            />
+
+            <Input
+              label="Phone number"
+              name="phone"
+              type="tel"
+              placeholder="+1 555 234 5678"
+              leftIcon={Phone}
+              value={formState.phone}
+              error={errors.phone}
               onChange={handleChange}
               required
             />
@@ -85,28 +169,47 @@ export default function RegisterPage() {
               required
             />
 
+            {formState.role === 'worker' && (
+              <Input
+                label="Primary Profession (Optional)"
+                name="profession"
+                type="text"
+                placeholder="e.g. Master Electrician, Plumber"
+                leftIcon={Briefcase}
+                value={formState.profession}
+                onChange={handleChange}
+              />
+            )}
+
             <Input
               label="Password"
               name="password"
               type="password"
-              placeholder="Create a strong password"
+              placeholder="Minimum 8 characters"
               leftIcon={Lock}
               value={formState.password}
+              error={errors.password}
               onChange={handleChange}
               required
             />
 
-            {notice && (
+            {serverError && (
               <div
-                role="status"
-                className="flex items-start gap-2.5 rounded-lg border border-primary/20 bg-primary-light p-3 text-xs text-primary"
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-error/25 bg-error-light p-3 text-xs text-error"
               >
-                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{notice}</span>
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{serverError}</span>
               </div>
             )}
 
-            <Button type="submit" variant="primary" fullWidth size="lg">
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              size="lg"
+              loading={submitting}
+            >
               Create Account
             </Button>
           </form>

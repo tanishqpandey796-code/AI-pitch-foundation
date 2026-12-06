@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { BarChart3, Eye } from 'lucide-react';
-import { Badge, Button, PageHeader } from '@/components/common';
+import { Badge, Button, LoadingSpinner, PageHeader } from '@/components/common';
 import {
   DataTable,
   EmptyState,
@@ -9,95 +9,77 @@ import {
   StatusBadge,
   TableFilters,
 } from '@/components/admin';
-import { ADMIN_DEMO_NOTICE } from '@/data/admin/dashboardStats';
 import { useAdmin } from '@/context/AdminContext';
+import { formatBookingStatus } from '@/utils/statusFormat';
 import { cn } from '@/utils/cn';
 
-const REPORT_TABS = ['All', 'Open', 'Under Review', 'Resolved', 'Rejected'];
+const REPORT_TABS = ['ALL', 'OPEN', 'UNDER_REVIEW', 'RESOLVED', 'REJECTED'];
 
-/**
- * Admin Reports & Complaints Management (/admin/reports).
- */
 export default function AdminReportsPage() {
-  const { reports, updateReport } = useAdmin();
+  const { reports, loading, updateReportStatus } = useAdmin();
 
-  const [statusTab, setStatusTab] = useState('All');
+  const [statusTab, setStatusTab] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedReport, setSelectedReport] = useState(null);
 
   const filteredReports = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return reports.filter((report) => {
-      if (statusTab !== 'All' && report.status !== statusTab) return false;
+      if (statusTab !== 'ALL' && report.status !== statusTab) return false;
       if (!query) return true;
       return [
-        report.id,
-        report.bookingRef,
-        report.customerName,
-        report.workerName,
+        report.reportCode,
+        report.booking?.bookingCode,
+        report.customer?.name,
+        report.worker?.name,
         report.category,
         report.description,
       ]
-        .join(' ')
-        .toLowerCase()
-        .includes(query);
+        .filter(Boolean)
+        .some((val) => val.toLowerCase().includes(query));
     });
   }, [reports, statusTab, searchQuery]);
 
-  const handleReset = () => {
-    setStatusTab('All');
-    setSearchQuery('');
-  };
-
   const columns = [
     {
-      key: 'id',
-      label: 'Report ID',
+      key: 'reportCode',
+      label: 'Report',
       render: (row) => (
         <div>
-          <span className="font-bold text-primary">{row.id}</span>
-          <p className="text-xs text-ink-secondary">Ref: {row.bookingRef}</p>
+          <span className="text-xs font-bold text-primary">{row.reportCode}</span>
+          <p className="text-sm font-semibold text-ink">{row.category}</p>
         </div>
       ),
     },
     {
-      key: 'customerName',
-      label: 'Customer',
+      key: 'parties',
+      label: 'Customer / Worker',
       render: (row) => (
-        <div>
-          <p className="font-medium text-ink">{row.customerName}</p>
-          <p className="text-xs text-ink-secondary">{row.customerId}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'workerName',
-      label: 'Worker',
-      render: (row) => (
-        <div>
-          <p className="font-medium text-ink">{row.workerName}</p>
-          <p className="text-xs text-ink-secondary">{row.workerId}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'category',
-      label: 'Complaint',
-      render: (row) => (
-        <div className="max-w-xs">
-          <Badge variant="neutral">{row.category}</Badge>
-          <p className="mt-1 line-clamp-1 text-xs text-ink-secondary">
-            {row.description}
+        <div className="text-xs">
+          <p className="font-medium text-ink">
+            C: {row.customer?.name || 'Customer'}
+          </p>
+          <p className="text-ink-secondary">
+            W: {row.worker?.name || 'Worker'}
           </p>
         </div>
       ),
     },
     {
-      key: 'dateSubmitted',
+      key: 'booking',
+      label: 'Booking Ref',
+      render: (row) => (
+        <span className="text-xs font-medium text-ink">
+          {row.booking?.bookingCode || 'N/A'}
+        </span>
+      ),
+    },
+    {
+      key: 'createdAt',
       label: 'Submitted',
       render: (row) => (
-        <span className="whitespace-nowrap text-xs text-ink-secondary">
-          {row.dateSubmitted}
+        <span className="text-xs text-ink-secondary">
+          {row.createdAt ? new Date(row.createdAt).toLocaleDateString() : 'N/A'}
         </span>
       ),
     },
@@ -123,65 +105,58 @@ export default function AdminReportsPage() {
     },
   ];
 
+  if (loading && reports.length === 0) {
+    return (
+      <div className="py-20">
+        <LoadingSpinner size="lg" text="Loading reports and complaints..." />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Reports & Complaints"
-        description={ADMIN_DEMO_NOTICE}
-        badge={
-          <Badge variant="error" dot>
-            {reports.filter((r) => r.status === 'Open').length} Open
-          </Badge>
-        }
+        description="Investigate customer-submitted booking disputes, add admin notes, and resolve cases."
+        badge={<Badge variant="primary">{reports.length} Reports</Badge>}
       />
 
-      <div
-        role="tablist"
-        aria-label="Report status filters"
-        className="flex flex-wrap gap-2"
-      >
+      <div className="flex flex-wrap gap-2">
         {REPORT_TABS.map((tab) => (
           <button
             key={tab}
             type="button"
-            role="tab"
-            aria-selected={statusTab === tab}
             onClick={() => setStatusTab(tab)}
             className={cn(
-              'min-h-[38px] rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm',
+              'rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors',
               statusTab === tab
-                ? 'border-primary bg-primary text-white shadow-sm'
-                : 'border-border bg-surface text-ink-secondary hover:bg-background hover:text-ink'
+                ? 'bg-primary text-white'
+                : 'border border-border bg-surface text-ink-secondary hover:text-ink'
             )}
           >
-            {tab}
+            {tab === 'ALL' ? 'All' : formatBookingStatus(tab)}
           </button>
         ))}
       </div>
 
-      <TableFilters
-        hasActiveFilters={Boolean(searchQuery || statusTab !== 'All')}
-        onReset={handleReset}
-      >
+      <TableFilters>
         <SearchInput
           value={searchQuery}
           onChange={setSearchQuery}
-          placeholder="Search report ID, booking ref, customer, or worker..."
-          ariaLabel="Search reports"
-          className="sm:col-span-2 lg:col-span-3"
+          placeholder="Search report code, booking ref, customer, worker, category..."
+          className="flex-1"
         />
       </TableFilters>
 
       <DataTable
         columns={columns}
         data={filteredReports}
+        keyExtractor={(row) => row._id}
         emptyState={
           <EmptyState
             icon={BarChart3}
             title="No reports found"
-            description="No complaint reports match your current filter or search."
-            actionLabel="Reset Filters"
-            onAction={handleReset}
+            description="Disputes and customer reports will appear here when submitted."
           />
         }
       />
@@ -190,7 +165,7 @@ export default function AdminReportsPage() {
         report={selectedReport}
         isOpen={Boolean(selectedReport)}
         onClose={() => setSelectedReport(null)}
-        onSave={updateReport}
+        onSave={updateReportStatus}
       />
     </div>
   );

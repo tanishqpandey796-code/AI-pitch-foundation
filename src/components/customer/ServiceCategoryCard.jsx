@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/common';
+import { getCategoryIcon } from '@/utils/categoryIcons';
 
 /**
- * Reusable category card displaying icon, description, popular tags, and actions.
+ * Reusable category card backed by MongoDB Category documents.
  */
 export default function ServiceCategoryCard({
   category,
@@ -11,7 +12,7 @@ export default function ServiceCategoryCard({
   onTagClick,
   compact = false,
 }) {
-  const Icon = category.icon;
+  const Icon = getCategoryIcon(category.iconKey);
 
   return (
     <Card className="flex flex-col justify-between transition-shadow duration-150 hover:shadow-elevated">
@@ -21,20 +22,16 @@ export default function ServiceCategoryCard({
             <Icon className="h-5 w-5" aria-hidden="true" />
           </span>
 
-          <div className="flex items-center gap-1.5">
-            {category.popular && (
-              <Badge variant="secondary" dot>
-                Popular
-              </Badge>
-            )}
-            <Badge variant="neutral">{category.workersCount} pros</Badge>
-          </div>
+          <Badge variant={category.isActive ? 'secondary' : 'neutral'} dot>
+            {category.isActive ? 'Available' : 'Inactive'}
+          </Badge>
         </div>
 
         <div className="mt-4 flex items-baseline justify-between gap-2">
           <h3 className="text-base font-semibold text-ink">{category.name}</h3>
           <span className="text-xs font-medium text-ink-secondary">
-            From <strong className="text-ink">${category.startingPrice}</strong>
+            From{' '}
+            <strong className="text-ink">${category.startingPrice ?? 40}</strong>
           </span>
         </div>
 
@@ -50,7 +47,7 @@ export default function ServiceCategoryCard({
               <button
                 key={tag}
                 type="button"
-                onClick={() => onTagClick?.(category.name, tag)}
+                onClick={() => onTagClick?.(category._id, tag)}
                 className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:border-primary/30 hover:bg-primary-light hover:text-primary"
               >
                 {tag}
@@ -63,7 +60,7 @@ export default function ServiceCategoryCard({
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
         <Button
           as={Link}
-          to={`/customer/workers?category=${encodeURIComponent(category.name)}`}
+          to={`/customer/workers?category=${encodeURIComponent(category._id)}`}
           variant="outline"
           size="sm"
           className="flex-1"
@@ -75,7 +72,7 @@ export default function ServiceCategoryCard({
           <Button
             variant="primary"
             size="sm"
-            onClick={() => onQuickBook(category.name)}
+            onClick={() => onQuickBook(category._id)}
           >
             Quick Book
           </Button>

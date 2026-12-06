@@ -1,218 +1,205 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Search, ShieldCheck, CalendarPlus } from 'lucide-react';
-import { Badge, Button, Card, PageHeader, Select } from '@/components/common';
-import { WorkerCard, WorkerDetailModal } from '@/components/customer';
-import {
-  MOCK_WORKERS,
-  SERVICE_CATEGORIES,
-  SERVICE_LOCATIONS,
-} from '@/data/customerMockData';
-import { useCustomer } from '@/context/CustomerContext';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, RefreshCw, Search, SlidersHorizontal, Users } from 'lucide-react';
+import { DEFAULT_SERVICE_AREAS, useCustomer } from '../../context/CustomerContext';
+import { searchWorkers } from '../../services/workerService';
+import { getApiErrorMessage } from '../../services/api';
+import { Button, EmptyState, LoadingSpinner } from '../../components/common';
+import WorkerCard from '../../components/customer/WorkerCard';
+import WorkerDetailModal from '../../components/customer/WorkerDetailModal';
 
-const SORT_OPTIONS = [
-  { value: 'recommended', label: 'Sort: Recommended' },
-  { value: 'rating', label: 'Highest Rated' },
-  { value: 'price_asc', label: 'Lowest Starting Price' },
-  { value: 'experience', label: 'Most Experienced' },
-];
-
-/**
- * Find Workers directory with keyword search, category/skill filtering,
- * area filtering, sorting, profile inspection, and direct booking.
- */
 export default function CustomerWorkersPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { openBookingModal } = useCustomer();
+  const {
+    categories,
+    workers: initialWorkers,
+    selectedLocation,
+    loading: contextLoading,
+    openBookingModal,
+  } = useCustomer();
 
-  const [searchQuery, setSearchQuery] = useState(
-    () => searchParams.get('q') || ''
-  );
-  const [selectedCategory, setSelectedCategory] = useState(
-    () => searchParams.get('category') || ''
-  );
-  const [selectedArea, setSelectedArea] = useState('');
-  const [sortBy, setSortBy] = useState('recommended');
-  const [activeWorker, setActiveWorker] = useState(null);
+  const [workers, setWorkers] = useState(initialWorkers);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedArea, setSelectedArea] = useState(selectedLocation || 'All Areas');
+  const [availableOnly, setAvailableOnly] = useState(false);
+  const [sortBy, setSortBy] = useState('rating');
+  const [fetching, setFetching] = useState(false);
+  const [error, setError] = useState('');
+  const [selectedWorker, setSelectedWorker] = useState(null);
 
   useEffect(() => {
-    const paramCat = searchParams.get('category') || '';
-    const paramQ = searchParams.get('q') || '';
-    setSelectedCategory(paramCat);
-    setSearchQuery(paramQ);
-  }, [searchParams]);
+    setSelectedArea(selectedLocation || 'All Areas');
+  }, [selectedLocation]);
 
-  const updateFiltersInUrl = (nextCategory, nextQuery) => {
-    const nextParams = new URLSearchParams();
-    if (nextCategory) nextParams.set('category', nextCategory);
-    if (nextQuery.trim()) nextParams.set('q', nextQuery.trim());
-    setSearchParams(nextParams, { replace: true });
-  };
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
+      setFetching(true);
+      setError('');
+      try {
+        const params = {
+          limit: 50,
+          sort: sortBy,
+        };
+        if (searchQuery.trim()) params.q = searchQuery.trim();
+        if (selectedCategory !== 'all') params.category = selectedCategory;
+        if (selectedArea && selectedArea !== 'All Areas') params.location = selectedArea;
+        if (availableOnly) params.availableOnly = true;
 
-  const categoryOptions = [
-    { value: '', label: 'All Categories / Skills' },
-    ...SERVICE_CATEGORIES.map((c) => ({ value: c.name, label: c.name })),
-  ];
-
-  const locationOptions = [
-    { value: '', label: 'All Service Areas' },
-    ...SERVICE_LOCATIONS,
-  ];
-
-  const filteredWorkers = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    const list = MOCK_WORKERS.filter((worker) => {
-      if (selectedCategory && worker.category !== selectedCategory) {
-        return false;
+        const { items } = await searchWorkers(params);
+        if (active) setWorkers(items);
+      } catch (err) {
+        if (active) setError(getApiErrorMessage(err, 'Failed to load workers.'));
+      } finally {
+        if (active) setFetching(false);
       }
-      if (selectedArea && worker.location !== selectedArea) {
-        return false;
-      }
-      if (!query) return true;
+    }, 200);
 
-      const haystack = [
-        worker.name,
-        worker.profession,
-        worker.category,
-        worker.bio,
-        ...worker.skills,
-      ]
-        .join(' ')
-        .toLowerCase();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, selectedCategory, selectedArea, availableOnly, sortBy]);
 
-      return haystack.includes(query);
-    });
+  const areaOptions = useMemo(() => {
+    const fromWorkers = workers.flatMap((w) => w.serviceAreas || []);
+    return Array.from(new Set(['All Areas', ...DEFAULT_SERVICE_AREAS, ...fromWorkers]));
+  }, [workers]);
 
-    if (sortBy === 'rating') {
-      return [...list].sort((a, b) => b.rating - a.rating);
-    }
-    if (sortBy === 'price_asc') {
-      return [...list].sort((a, b) => a.startingPrice - b.startingPrice);
-    }
-    if (sortBy === 'experience') {
-      return [...list].sort((a, b) => b.experienceYears - a.experienceYears);
-    }
-    return list;
-  }, [searchQuery, selectedCategory, selectedArea, sortBy]);
-
-  const handleReset = () => {
+  const resetFilters = () => {
     setSearchQuery('');
-    setSelectedCategory('');
-    setSelectedArea('');
-    setSortBy('recommended');
-    setSearchParams({}, { replace: true });
+    setSelectedCategory('all');
+    setSelectedArea('All Areas');
+    setAvailableOnly(false);
+    setSortBy('rating');
   };
+
+  const isLoading = (contextLoading || fetching) && workers.length === 0;
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Find Workers"
-        description="Search verified independent professionals by trade, skill, rating, and starting rate."
-        badge={
-          <Badge variant="success" className="gap-1">
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            {filteredWorkers.length} Verified Pros
-          </Badge>
-        }
-        actions={
-          <Button
-            variant="primary"
-            leftIcon={CalendarPlus}
-            onClick={() =>
-              openBookingModal({
-                category: selectedCategory || 'Electrician',
-              })
-            }
-          >
-            Quick Book
-          </Button>
-        }
-      />
-
-      {/* Search and Filter Controls */}
-      <Card padding="sm">
-        <div className="grid gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-5">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-secondary"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSearchQuery(value);
-                updateFiltersInUrl(selectedCategory, value);
-              }}
-              aria-label="Search workers by name or skill"
-              placeholder="Search name, skill, or trade (e.g. EV Charger, Leak)..."
-              className="min-h-[42px] w-full rounded-lg border border-border bg-background pl-10 pr-4 text-sm text-ink placeholder:text-ink-secondary/75 focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/15"
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <Select
-              aria-label="Filter by category or skill"
-              options={categoryOptions}
-              value={selectedCategory}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSelectedCategory(value);
-                updateFiltersInUrl(value, searchQuery);
-              }}
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <Select
-              aria-label="Filter by service area"
-              options={locationOptions}
-              value={selectedArea}
-              onChange={(event) => setSelectedArea(event.target.value)}
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <Select
-              aria-label="Sort professionals"
-              options={SORT_OPTIONS}
-              value={sortBy}
-              onChange={(event) => setSortBy(event.target.value)}
-            />
-          </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-[#172033]">Find Workers</h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Compare verified specialists by skill, area, rating, and starting rates.
+          </p>
         </div>
-      </Card>
+        <span className="text-sm font-medium text-[#64748B]">
+          {fetching ? 'Updating results...' : `${workers.length} verified pros found`}
+        </span>
+      </div>
 
-      {/* Worker Cards Grid */}
-      {filteredWorkers.length === 0 ? (
-        <Card className="py-12 text-center">
-          <p className="text-base font-semibold text-ink">
-            No professionals match your filters
-          </p>
-          <p className="mt-1 text-sm text-ink-secondary">
-            Try clearing the category or search keywords to browse all verified
-            workers.
-          </p>
-          <div className="mt-4 flex justify-center">
-            <Button variant="outline" onClick={handleReset}>
-              Clear All Filters
-            </Button>
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
           </div>
-        </Card>
+          <Button variant="outline" size="sm" onClick={resetFilters}>
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+            Reset Filters
+          </Button>
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="rounded-2xl border border-[#E5EAF1] bg-white p-4 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search name, skill, profession..."
+              className="w-full rounded-xl border border-[#E5EAF1] bg-[#F7F9FC] py-2 pl-9 pr-3 text-sm text-[#172033] focus:border-[#173B68] focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="rounded-xl border border-[#E5EAF1] bg-[#F7F9FC] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:bg-white focus:outline-none"
+          >
+            <option value="all">All Categories</option>
+            {categories.map((cat) => (
+              <option key={cat._id} value={cat._id}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedArea}
+            onChange={(e) => setSelectedArea(e.target.value)}
+            className="rounded-xl border border-[#E5EAF1] bg-[#F7F9FC] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:bg-white focus:outline-none"
+          >
+            {areaOptions.map((area) => (
+              <option key={area} value={area}>
+                {area}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="rounded-xl border border-[#E5EAF1] bg-[#F7F9FC] px-3 py-2 text-sm text-[#172033] focus:border-[#173B68] focus:bg-white focus:outline-none"
+          >
+            <option value="rating">Highest Rated</option>
+            <option value="price_asc">Lowest Starting Price</option>
+            <option value="experience">Most Experienced</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-[#172033]">
+            <input
+              type="checkbox"
+              checked={availableOnly}
+              onChange={(e) => setAvailableOnly(e.target.checked)}
+              className="h-4 w-4 rounded border-[#E5EAF1] text-[#173B68] focus:ring-[#173B68]"
+            />
+            <span>Available right now only</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#173B68] hover:text-[#14B8A6]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Clear All Filters
+          </button>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="py-16">
+          <LoadingSpinner size="lg" text="Searching verified professionals..." />
+        </div>
+      ) : workers.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="No matching workers found"
+          description="Try broadening your area or clearing category and availability filters."
+          action={
+            <Button variant="outline" onClick={resetFilters}>
+              Reset Filters
+            </Button>
+          }
+        />
       ) : (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {filteredWorkers.map((worker) => (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {workers.map((worker) => (
             <WorkerCard
-              key={worker.id}
+              key={worker._id}
               worker={worker}
-              onViewDetails={setActiveWorker}
-              onBookNow={(selected) =>
+              onViewDetails={(w) => setSelectedWorker(w)}
+              onBookNow={(w) =>
                 openBookingModal({
-                  category: selected.category,
-                  workerId: selected.id,
-                  serviceTitle: `${selected.category} Visit with ${selected.name}`,
+                  workerId: w._id,
+                  categoryId: w.categories?.[0]?._id || w.categories?.[0] || '',
                 })
               }
             />
@@ -220,18 +207,20 @@ export default function CustomerWorkersPage() {
         </div>
       )}
 
-      <WorkerDetailModal
-        worker={activeWorker}
-        isOpen={Boolean(activeWorker)}
-        onClose={() => setActiveWorker(null)}
-        onBook={(selected) =>
-          openBookingModal({
-            category: selected.category,
-            workerId: selected.id,
-            serviceTitle: `${selected.category} Visit with ${selected.name}`,
-          })
-        }
-      />
+      {selectedWorker && (
+        <WorkerDetailModal
+          worker={selectedWorker}
+          isOpen={Boolean(selectedWorker)}
+          onClose={() => setSelectedWorker(null)}
+          onBook={(w) => {
+            setSelectedWorker(null);
+            openBookingModal({
+              workerId: w._id,
+              categoryId: w.categories?.[0]?._id || w.categories?.[0] || '',
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

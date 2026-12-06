@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ClipboardList, Eye } from 'lucide-react';
-import { Badge, Button, Input, PageHeader, Select } from '@/components/common';
+import { Badge, Button, Input, LoadingSpinner, PageHeader, Select } from '@/components/common';
 import {
   BookingDetailsModal,
   ConfirmationModal,
@@ -11,30 +11,27 @@ import {
   StatusBadge,
   TableFilters,
 } from '@/components/admin';
-import { ADMIN_BOOKING_TRANSITIONS } from '@/data/admin/bookings';
-import { ADMIN_DEMO_NOTICE } from '@/data/admin/dashboardStats';
 import { useAdmin } from '@/context/AdminContext';
+import { formatBookingStatus } from '@/utils/statusFormat';
 import { cn } from '@/utils/cn';
 
 const BOOKING_STATUS_TABS = [
-  'All',
-  'Pending',
-  'Accepted',
-  'Confirmed',
-  'In Progress',
-  'Completed',
-  'Cancelled',
+  'ALL',
+  'PENDING',
+  'ACCEPTED',
+  'CONFIRMED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CANCELLED',
+  'REJECTED',
 ];
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 8;
 
-/**
- * Admin Booking Management & Oversight (/admin/bookings).
- */
 export default function AdminBookingsPage() {
-  const { bookings, categories, updateBookingStatus } = useAdmin();
+  const { bookings, categories, loading, cancelBooking } = useAdmin();
 
-  const [statusTab, setStatusTab] = useState('All');
+  const [statusTab, setStatusTab] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -46,36 +43,34 @@ export default function AdminBookingsPage() {
   const categoryOptions = useMemo(
     () => [
       { value: '', label: 'All Categories' },
-      ...categories.map((c) => ({ value: c.name, label: c.name })),
+      ...categories.map((c) => ({ value: c._id, label: c.name })),
     ],
     [categories]
   );
 
   const filteredBookings = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-
-    return bookings.filter((booking) => {
-      if (statusTab !== 'All' && booking.bookingStatus !== statusTab) {
+    return bookings.filter((b) => {
+      if (statusTab !== 'ALL' && b.status !== statusTab) return false;
+      if (categoryFilter && (b.category?._id || b.category) !== categoryFilter) {
         return false;
       }
-      if (categoryFilter && booking.serviceCategory !== categoryFilter) {
-        return false;
-      }
-      if (dateFilter && booking.bookingDate !== dateFilter) {
-        return false;
+      if (dateFilter) {
+        const scheduledIso = b.scheduledDate
+          ? new Date(b.scheduledDate).toISOString().slice(0, 10)
+          : '';
+        if (scheduledIso !== dateFilter) return false;
       }
       if (!query) return true;
-
       return [
-        booking.id,
-        booking.customerName,
-        booking.workerName,
-        booking.serviceTitle,
-        booking.serviceCategory,
+        b.bookingCode,
+        b.serviceTitle,
+        b.customer?.name,
+        b.worker?.name,
+        b.category?.name,
       ]
-        .join(' ')
-        .toLowerCase()
-        .includes(query);
+        .filter(Boolean)
+        .some((val) => val.toLowerCase().includes(query));
     });
   }, [bookings, statusTab, categoryFilter, dateFilter, searchQuery]);
 
@@ -84,196 +79,152 @@ export default function AdminBookingsPage() {
     return filteredBookings.slice(start, start + PAGE_SIZE);
   }, [filteredBookings, currentPage]);
 
-  const handleReset = () => {
-    setStatusTab('All');
-    setSearchQuery('');
-    setDateFilter('');
-    setCategoryFilter('');
-    setCurrentPage(1);
-  };
-
   const columns = [
     {
-      key: 'id',
-      label: 'Booking ID',
+      key: 'bookingCode',
+      label: 'Booking',
       render: (row) => (
         <div>
-          <span className="font-bold text-primary">{row.id}</span>
-          <p className="max-w-[170px] truncate text-xs text-ink-secondary">
-            {row.serviceTitle}
+          <span className="text-xs font-bold text-primary">{row.bookingCode}</span>
+          <p className="text-sm font-semibold text-ink">{row.serviceTitle}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'parties',
+      label: 'Customer / Worker',
+      render: (row) => (
+        <div className="text-xs">
+          <p className="font-medium text-ink">
+            C: {row.customer?.name || 'Customer'}
+          </p>
+          <p className="text-ink-secondary">
+            W: {row.worker?.name || 'Worker'}
           </p>
         </div>
       ),
     },
     {
-      key: 'customerName',
-      label: 'Customer',
-      render: (row) => (
-        <span className="whitespace-nowrap font-medium text-ink">
-          {row.customerName}
-        </span>
-      ),
-    },
-    {
-      key: 'workerName',
-      label: 'Worker',
-      render: (row) => (
-        <span className="whitespace-nowrap text-ink">{row.workerName}</span>
-      ),
-    },
-    {
-      key: 'serviceCategory',
-      label: 'Category',
-      render: (row) => <Badge variant="neutral">{row.serviceCategory}</Badge>,
-    },
-    {
-      key: 'bookingDate',
-      label: 'Date',
-      render: (row) => (
-        <span className="whitespace-nowrap text-xs text-ink-secondary">
-          {row.bookingDate}
-        </span>
-      ),
-    },
-    {
-      key: 'estimatedPrice',
-      label: 'Est. Price',
-      render: (row) => (
-        <span className="font-semibold text-ink">${row.estimatedPrice}</span>
-      ),
-    },
-    {
-      key: 'paymentStatus',
-      label: 'Payment (Demo)',
+      key: 'schedule',
+      label: 'Schedule',
       render: (row) => (
         <div className="text-xs">
-          <p className="font-medium text-ink">{row.paymentStatus}</p>
-          <p className="text-ink-secondary">{row.paymentMethod}</p>
+          <p className="font-medium text-ink">
+            {row.scheduledDate
+              ? new Date(row.scheduledDate).toLocaleDateString()
+              : 'TBD'}
+          </p>
+          <p className="text-ink-secondary">{row.timeSlot}</p>
         </div>
       ),
     },
     {
-      key: 'bookingStatus',
+      key: 'price',
+      label: 'Amount',
+      render: (row) => (
+        <span className="font-semibold text-ink">
+          Rs. {Number(row.finalPrice ?? row.estimatedPrice ?? 0).toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
       label: 'Status',
-      render: (row) => <StatusBadge status={row.bookingStatus} />,
+      render: (row) => <StatusBadge status={row.status} />,
     },
     {
       key: 'actions',
       label: 'Actions',
       align: 'right',
-      render: (row) => {
-        const canCancel = (
-          ADMIN_BOOKING_TRANSITIONS[row.bookingStatus] || []
-        ).includes('Cancelled');
-
-        return (
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              leftIcon={Eye}
-              onClick={() => setSelectedBooking(row)}
-            >
-              Details
-            </Button>
-            {canCancel && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-error hover:bg-error-light hover:text-error"
-                onClick={() => setCancelTarget(row)}
-              >
-                Cancel
-              </Button>
-            )}
-          </div>
-        );
-      },
+      render: (row) => (
+        <Button
+          size="sm"
+          variant="outline"
+          leftIcon={Eye}
+          onClick={() => setSelectedBooking(row)}
+        >
+          Inspect
+        </Button>
+      ),
     },
   ];
+
+  if (loading && bookings.length === 0) {
+    return (
+      <div className="py-20">
+        <LoadingSpinner size="lg" text="Loading platform bookings..." />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Booking Management"
-        description={ADMIN_DEMO_NOTICE}
+        title="Bookings Oversight"
+        description="Monitor live bookings across all statuses and cancel problematic jobs with audit reasons."
         badge={<Badge variant="primary">{bookings.length} Bookings</Badge>}
       />
 
-      {/* Status Filter Tabs */}
-      <div
-        role="tablist"
-        aria-label="Booking status filters"
-        className="flex flex-wrap gap-2"
-      >
+      <div className="flex flex-wrap gap-2">
         {BOOKING_STATUS_TABS.map((tab) => (
           <button
             key={tab}
             type="button"
-            role="tab"
-            aria-selected={statusTab === tab}
             onClick={() => {
               setStatusTab(tab);
               setCurrentPage(1);
             }}
             className={cn(
-              'min-h-[38px] rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm',
+              'rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors',
               statusTab === tab
-                ? 'border-primary bg-primary text-white shadow-sm'
-                : 'border-border bg-surface text-ink-secondary hover:bg-background hover:text-ink'
+                ? 'bg-primary text-white'
+                : 'border border-border bg-surface text-ink-secondary hover:text-ink'
             )}
           >
-            {tab}
+            {tab === 'ALL' ? 'All' : formatBookingStatus(tab)}
           </button>
         ))}
       </div>
 
-      <TableFilters
-        hasActiveFilters={Boolean(
-          searchQuery || dateFilter || categoryFilter || statusTab !== 'All'
-        )}
-        onReset={handleReset}
-      >
+      <TableFilters>
         <SearchInput
           value={searchQuery}
           onChange={(val) => {
             setSearchQuery(val);
             setCurrentPage(1);
           }}
-          placeholder="Search booking ID, customer, or worker..."
-          ariaLabel="Search bookings"
-          className="sm:col-span-2"
+          placeholder="Search booking code, service, customer, worker..."
+          className="flex-1"
         />
         <Select
-          ariaLabel="Filter by service category"
           options={categoryOptions}
           value={categoryFilter}
-          onChange={(event) => {
-            setCategoryFilter(event.target.value);
+          onChange={(e) => {
+            setCategoryFilter(e.target.value);
             setCurrentPage(1);
           }}
+          className="w-full sm:w-48"
         />
         <Input
           type="date"
-          aria-label="Filter by booking date"
           value={dateFilter}
-          onChange={(event) => {
-            setDateFilter(event.target.value);
+          onChange={(e) => {
+            setDateFilter(e.target.value);
             setCurrentPage(1);
           }}
+          className="w-full sm:w-44"
         />
       </TableFilters>
 
       <DataTable
         columns={columns}
         data={paginatedBookings}
+        keyExtractor={(row) => row._id}
         emptyState={
           <EmptyState
             icon={ClipboardList}
             title="No matching bookings"
-            description="No bookings matched your selected status, category, or date."
-            actionLabel="Reset Filters"
-            onAction={handleReset}
+            description="Adjust status, date, or category filters to view bookings."
           />
         }
       />
@@ -289,28 +240,19 @@ export default function AdminBookingsPage() {
         booking={selectedBooking}
         isOpen={Boolean(selectedBooking)}
         onClose={() => setSelectedBooking(null)}
-        onTransition={updateBookingStatus}
-        onRequestCancel={setCancelTarget}
+        onRequestCancel={(booking) => setCancelTarget(booking)}
       />
 
       <ConfirmationModal
         isOpen={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
-        title="Administrative Booking Cancellation"
-        description={
-          cancelTarget
-            ? `${cancelTarget.id} — ${cancelTarget.serviceTitle}`
-            : ''
-        }
-        message="Cancelling updates the booking status to Cancelled and records the administrative reason in the timeline."
-        confirmLabel="Confirm Cancellation"
+        title={`Cancel Booking ${cancelTarget?.bookingCode || ''}`}
+        description="Administrative cancellation records a mandatory reason and notifies stakeholders."
+        confirmLabel="Cancel Booking"
         confirmVariant="danger"
         requireReason
-        reasonLabel="Cancellation Reason"
-        reasonPlaceholder="Specify why this booking is being cancelled..."
-        onConfirm={(reason) =>
-          updateBookingStatus(cancelTarget.id, 'Cancelled', reason)
-        }
+        reasonLabel="Administrative Cancellation Reason"
+        onConfirm={(reason) => cancelBooking(cancelTarget._id, reason)}
       />
     </div>
   );

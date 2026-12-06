@@ -2,44 +2,48 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
+import { useAuth } from './AuthContext';
+import { getApiErrorMessage } from '../services/api';
+import { listCategories } from '../services/categoryService';
 import {
-  INITIAL_WORKER_BOOKINGS,
-  INITIAL_WORKER_REQUESTS,
-} from '@/data/workerBookings';
-import { INITIAL_WORKER_SERVICES } from '@/data/workerServices';
-import { INITIAL_WORKER_PROFILE } from '@/data/workerProfile';
+  getOwnWorkerProfile,
+  updateOwnWorkerProfile,
+  updateWorkerAvailability,
+} from '../services/workerService';
 import {
-  INITIAL_WORKER_EARNINGS,
-  INITIAL_WORKER_NOTIFICATIONS,
-} from '@/data/workerStats';
+  acceptWorkerBooking,
+  cancelBooking as cancelBookingApi,
+  completeWorkerBooking,
+  listBookings,
+  listWorkerRequests,
+  rejectWorkerBooking,
+  startWorkerBooking,
+} from '../services/bookingService';
 
 const WorkerContext = createContext(null);
 
 export const VALID_BOOKING_TRANSITIONS = {
-  Confirmed: ['In Progress', 'Cancelled'],
-  Upcoming: ['In Progress', 'Cancelled'],
-  'In Progress': ['Completed', 'Cancelled'],
-  Completed: [],
-  Cancelled: [],
+  PENDING: ['ACCEPTED', 'REJECTED', 'CANCELLED'],
+  ACCEPTED: ['CANCELLED'],
+  CONFIRMED: ['IN_PROGRESS', 'CANCELLED'],
+  IN_PROGRESS: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+  REJECTED: [],
 };
 
-/**
- * Shared local mock state for the Worker Portal across layout and all 5 pages.
- * Keeps dashboard statistics, pending requests, bookings, services, availability,
- * and profile changes synchronized without backend APIs.
- */
 export function WorkerProvider({ children }) {
-  const [requests, setRequests] = useState(INITIAL_WORKER_REQUESTS);
-  const [bookings, setBookings] = useState(INITIAL_WORKER_BOOKINGS);
-  const [services, setServices] = useState(INITIAL_WORKER_SERVICES);
-  const [profile, setProfile] = useState(INITIAL_WORKER_PROFILE);
-  const [notifications, setNotifications] = useState(
-    INITIAL_WORKER_NOTIFICATIONS
-  );
-  const [earnings, setEarnings] = useState(INITIAL_WORKER_EARNINGS);
+  const { user, refreshUser } = useAuth();
+  const [profile, setProfile] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   const showFeedback = useCallback((type, message) => {
@@ -50,360 +54,283 @@ export function WorkerProvider({ children }) {
     setFeedback(null);
   }, []);
 
-  const isAvailable = profile.availability.isAvailable;
+  const loadWorkerData = useCallback(async () => {
+    if (!user?._id) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [profileData, requestsData, bookingsResult, categoriesData] =
+        await Promise.all([
+          getOwnWorkerProfile(),
+          listWorkerRequests(),
+          listBookings({ limit: 50 }),
+          listCategories({ includeInactive: true }),
+        ]);
 
-  const toggleAvailability = useCallback(() => {
-    setProfile((prev) => {
-      const nextAvailable = !prev.availability.isAvailable;
-      showFeedback(
-        nextAvailable ? 'success' : 'neutral',
-        nextAvailable
-          ? 'Status updated to Available (Online). You can receive new direct booking requests (demo).'
-          : 'Status updated to Unavailable (Offline). Unavailable workers will not receive new booking requests (demo).'
-      );
-      return {
-        ...prev,
-        availability: {
-          ...prev.availability,
-          isAvailable: nextAvailable,
-        },
-      };
-    });
-  }, [showFeedback]);
+      setProfile(profileData || null);
+      setRequests(Array.isArray(requestsData) ? requestsData : []);
+      const allBookings = Array.isArray(bookingsResult?.items)
+        ? bookingsResult.items
+        : [];
+      setBookings(allBookings.filter((b) => b.status !== 'PENDING'));
+      setCategories(Array.isArray(categoriesData) ? categoriesData : []);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to load worker workspace.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [user?._id]);
+
+  useEffect(() => {
+    loadWorkerData();
+  }, [loadWorkerData]);
+
+  const isAvailable = Boolean(profile?.isAvailable);
 
   const setAvailabilityStatus = useCallback(
-    (nextAvailable) => {
-      setProfile((prev) => {
-        if (prev.availability.isAvailable === nextAvailable) return prev;
-        showFeedback(
-          nextAvailable ? 'success' : 'neutral',
-          nextAvailable
-            ? 'Status updated to Available (Online). You can receive new direct booking requests (demo).'
-            : 'Status updated to Unavailable (Offline). Unavailable workers will not receive new booking requests (demo).'
+    async (nextAvailable) => {
+      try {
+        const updated = await updateWorkerAvailability(Boolean(nextAvailable));
+        setProfile((prev) =>
+          prev ? { ...prev, isAvailable: updated.isAvailable } : updated
         );
-        return {
-          ...prev,
-          availability: {
-            ...prev.availability,
-            isAvailable: nextAvailable,
-          },
-        };
-      });
+        showFeedback(
+          updated.isAvailable ? 'success' : 'neutral',
+          updated.isAvailable
+            ? 'Status updated to Available (Online). You can receive new direct booking requests.'
+            : 'Status updated to Unavailable (Offline). New requests are paused while offline.'
+        );
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to update availability.');
+        showFeedback('error', message);
+        throw err;
+      }
     },
     [showFeedback]
   );
 
-  /**
-   * Pending -> Accepted -> Confirmed
-   */
+  const toggleAvailability = useCallback(() => {
+    return setAvailabilityStatus(!isAvailable);
+  }, [isAvailable, setAvailabilityStatus]);
+
   const acceptRequest = useCallback(
-    (requestId) => {
-      const target = requests.find((r) => r.id === requestId);
-      if (!target || target.status !== 'Pending') return;
-
-      const confirmedId = target.id.replace('REQ-', 'WB-');
-      const nowLabel = 'Just now';
-
-      const confirmedBooking = {
-        id: confirmedId,
-        customerName: target.customerName,
-        customerPhoto: target.customerPhoto,
-        customerLocation: target.customerLocation,
-        address: target.address,
-        customerPhoneMask: target.customerPhoneMask,
-        serviceCategory: target.serviceCategory,
-        serviceTitle: target.serviceTitle,
-        date: target.requestedDate,
-        timeSlot: target.requestedTime,
-        description: target.description,
-        attachmentPreview: target.attachmentPreview,
-        estimatedPrice: target.estimatedPrice,
-        finalPrice: null,
-        paymentMethod: target.paymentMethod,
-        status: 'Confirmed',
-        cancellationReason: '',
-        timeline: [
-          ...(target.timeline || []),
-          {
-            step: 'Accepted',
-            timestamp: nowLabel,
-            note: 'Worker accepted the booking request.',
-          },
-          {
-            step: 'Confirmed',
-            timestamp: nowLabel,
-            note: 'Booking moved to Confirmed schedule.',
-          },
-        ],
-      };
-
-      setRequests((prev) => prev.filter((r) => r.id !== requestId));
-      setBookings((prev) => [confirmedBooking, ...prev]);
-      setNotifications((prev) => [
-        {
-          id: `wn-${Date.now()}`,
-          title: `Request ${target.id} Accepted`,
-          message: `${target.serviceTitle} with ${target.customerName} is now Confirmed (${confirmedId}).`,
-          time: 'Just now',
-          unread: true,
-        },
-        ...prev,
-      ]);
-      showFeedback(
-        'success',
-        `Accepted ${target.id}. Moved to Confirmed Bookings as ${confirmedId}.`
-      );
-    },
-    [requests, showFeedback]
-  );
-
-  /**
-   * Pending -> Rejected (requires reason)
-   */
-  const rejectRequest = useCallback(
-    (requestId, reason) => {
-      const target = requests.find((r) => r.id === requestId);
-      const trimmedReason = (reason || '').trim();
-      if (!target || target.status !== 'Pending' || !trimmedReason) return false;
-
-      setRequests((prev) => prev.filter((r) => r.id !== requestId));
-      setNotifications((prev) => [
-        {
-          id: `wn-${Date.now()}`,
-          title: `Request ${target.id} Rejected`,
-          message: `Declined "${target.serviceTitle}" — Reason: ${trimmedReason}`,
-          time: 'Just now',
-          unread: false,
-        },
-        ...prev,
-      ]);
-      showFeedback(
-        'neutral',
-        `Request ${target.id} rejected locally (Reason recorded).`
-      );
-      return true;
-    },
-    [requests, showFeedback]
-  );
-
-  /**
-   * Enforces valid status transitions on active bookings:
-   * Confirmed / Upcoming -> In Progress -> Completed
-   * Confirmed / Upcoming / In Progress -> Cancelled (with reason)
-   */
-  const transitionBookingStatus = useCallback(
-    (bookingId, nextStatus, reason = '') => {
-      const target = bookings.find((b) => b.id === bookingId);
-      if (!target) return false;
-
-      const allowed = VALID_BOOKING_TRANSITIONS[target.status] || [];
-      if (!allowed.includes(nextStatus)) {
+    async (requestId) => {
+      try {
+        const updated = await acceptWorkerBooking(requestId);
+        await loadWorkerData();
         showFeedback(
-          'error',
-          `Invalid transition: cannot change ${target.status} to ${nextStatus}.`
+          'success',
+          `Accepted booking ${updated.bookingCode || ''}. Waiting for customer confirmation.`
         );
-        return false;
-      }
-
-      if (nextStatus === 'Cancelled' && !reason.trim()) {
-        return false;
-      }
-
-      const nowLabel = 'Just now';
-      const stepNote =
-        nextStatus === 'In Progress'
-          ? 'Worker marked job as In Progress.'
-          : nextStatus === 'Completed'
-            ? 'Job completed and recorded in demo stats.'
-            : `Cancelled: ${reason.trim()}`;
-
-      setBookings((prev) =>
-        prev.map((item) => {
-          if (item.id !== bookingId) return item;
-          return {
-            ...item,
-            status: nextStatus,
-            finalPrice:
-              nextStatus === 'Completed'
-                ? item.finalPrice ?? item.estimatedPrice
-                : item.finalPrice,
-            cancellationReason:
-              nextStatus === 'Cancelled'
-                ? reason.trim()
-                : item.cancellationReason,
-            timeline: [
-              ...(item.timeline || []),
-              { step: nextStatus, timestamp: nowLabel, note: stepNote },
-            ],
-          };
-        })
-      );
-
-      if (nextStatus === 'Completed') {
-        const earned = target.finalPrice ?? target.estimatedPrice ?? 0;
-        setEarnings((prev) => ({
-          ...prev,
-          thisWeek: prev.thisWeek + earned,
-          thisMonth: prev.thisMonth + earned,
-          totalCompletedDemo: prev.totalCompletedDemo + earned,
-        }));
-      }
-
-      showFeedback(
-        nextStatus === 'Cancelled' ? 'neutral' : 'success',
-        `Booking ${bookingId} updated to ${nextStatus}.`
-      );
-      return true;
-    },
-    [bookings, showFeedback]
-  );
-
-  const addService = useCallback(
-    (serviceData) => {
-      const created = {
-        ...serviceData,
-        id: `ws-${Date.now()}`,
-        price: Number(serviceData.price),
-      };
-      setServices((prev) => [created, ...prev]);
-      showFeedback('success', `Service "${created.title}" added locally.`);
-    },
-    [showFeedback]
-  );
-
-  const updateService = useCallback(
-    (serviceId, serviceData) => {
-      setServices((prev) =>
-        prev.map((item) =>
-          item.id === serviceId
-            ? { ...item, ...serviceData, price: Number(serviceData.price) }
-            : item
-        )
-      );
-      showFeedback('success', `Service "${serviceData.title}" updated.`);
-    },
-    [showFeedback]
-  );
-
-  const removeService = useCallback(
-    (serviceId) => {
-      const target = services.find((s) => s.id === serviceId);
-      setServices((prev) => prev.filter((item) => item.id !== serviceId));
-      if (target) {
-        showFeedback('neutral', `Removed service "${target.title}".`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to accept request.');
+        showFeedback('error', message);
+        throw err;
       }
     },
-    [services, showFeedback]
+    [loadWorkerData, showFeedback]
   );
 
-  const toggleServiceAvailability = useCallback((serviceId) => {
-    setServices((prev) =>
-      prev.map((item) =>
-        item.id === serviceId ? { ...item, available: !item.available } : item
-      )
-    );
-  }, []);
+  const rejectRequest = useCallback(
+    async (requestId, reason) => {
+      try {
+        const updated = await rejectWorkerBooking(requestId, reason);
+        await loadWorkerData();
+        showFeedback('neutral', `Rejected booking ${updated.bookingCode || ''}.`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to reject request.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadWorkerData, showFeedback]
+  );
+
+  const startBooking = useCallback(
+    async (bookingId) => {
+      try {
+        const updated = await startWorkerBooking(bookingId);
+        await loadWorkerData();
+        showFeedback('success', `Marked ${updated.bookingCode || 'booking'} as In Progress.`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to start booking.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadWorkerData, showFeedback]
+  );
+
+  const completeBooking = useCallback(
+    async (bookingId, finalPrice) => {
+      try {
+        const payload =
+          finalPrice !== undefined && finalPrice !== null && finalPrice !== ''
+            ? { finalPrice: Number(finalPrice) }
+            : {};
+        const updated = await completeWorkerBooking(bookingId, payload);
+        await loadWorkerData();
+        showFeedback('success', `Marked ${updated.bookingCode || 'booking'} as Completed.`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to complete booking.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadWorkerData, showFeedback]
+  );
+
+  const cancelBooking = useCallback(
+    async (bookingId, reason) => {
+      try {
+        const updated = await cancelBookingApi(bookingId, reason);
+        await loadWorkerData();
+        showFeedback('neutral', `Cancelled booking ${updated.bookingCode || ''}.`);
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to cancel booking.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadWorkerData, showFeedback]
+  );
+
+  const transitionBookingStatus = useCallback(
+    async (bookingId, nextStatus, extra) => {
+      if (nextStatus === 'IN_PROGRESS') {
+        return startBooking(bookingId);
+      }
+      if (nextStatus === 'COMPLETED') {
+        return completeBooking(bookingId, extra);
+      }
+      if (nextStatus === 'CANCELLED') {
+        return cancelBooking(bookingId, extra);
+      }
+      throw new Error(`Unsupported booking transition: ${nextStatus}`);
+    },
+    [startBooking, completeBooking, cancelBooking]
+  );
 
   const updateProfile = useCallback(
-    (updates) => {
-      setProfile((prev) => ({ ...prev, ...updates }));
-      showFeedback('success', 'Worker profile changes saved locally.');
+    async (payload) => {
+      try {
+        const updated = await updateOwnWorkerProfile(payload);
+        setProfile(updated);
+        if (payload.name || payload.phone) {
+          refreshUser().catch(() => {});
+        }
+        showFeedback('success', 'Worker profile updated successfully.');
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to update worker profile.');
+        showFeedback('error', message);
+        throw err;
+      }
     },
-    [showFeedback]
+    [refreshUser, showFeedback]
   );
 
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  }, []);
-
-  const markNotificationRead = useCallback((id) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, unread: false } : n))
-    );
-  }, []);
-
   const stats = useMemo(() => {
-    const confirmedCount = bookings.filter((b) => b.status === 'Confirmed').length;
-    const upcomingCount = bookings.filter((b) =>
-      ['Confirmed', 'Upcoming'].includes(b.status)
+    const activeCount = bookings.filter((b) =>
+      ['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS'].includes(b.status)
     ).length;
-    const inProgressCount = bookings.filter(
-      (b) => b.status === 'In Progress'
-    ).length;
-    const completedCount = bookings.filter(
-      (b) => b.status === 'Completed'
-    ).length;
+    const completedCount = bookings.filter((b) => b.status === 'COMPLETED').length;
+    const confirmedCount = bookings.filter((b) => b.status === 'CONFIRMED').length;
 
     return {
-      totalBookings: bookings.length,
       pendingRequests: requests.length,
-      upcomingJobs: upcomingCount,
-      confirmedJobs: confirmedCount,
-      inProgressJobs: inProgressCount,
-      completedJobs: completedCount,
+      activeBookings: activeCount,
+      confirmedBookings: confirmedCount,
+      completedBookings: completedCount,
+      totalCompletedJobs: profile?.completedJobs ?? completedCount,
+      rating: Number(profile?.rating || 0),
+      reviewsCount: Number(profile?.reviewsCount || 0),
     };
-  }, [bookings, requests]);
+  }, [requests.length, bookings, profile?.completedJobs, profile?.rating, profile?.reviewsCount]);
+
+  const earnings = useMemo(() => {
+    const completed = bookings.filter((b) => b.status === 'COMPLETED');
+    const totalEarned = completed.reduce(
+      (sum, b) => sum + Number(b.finalPrice ?? b.estimatedPrice ?? 0),
+      0
+    );
+    const pendingValue = bookings
+      .filter((b) => ['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS'].includes(b.status))
+      .reduce((sum, b) => sum + Number(b.estimatedPrice ?? 0), 0);
+
+    return {
+      totalEarned,
+      pendingValue,
+      completedCount: completed.length,
+      averageJobValue: completed.length > 0 ? Math.round(totalEarned / completed.length) : 0,
+    };
+  }, [bookings]);
 
   const value = useMemo(
     () => ({
+      profile,
+      categories,
       requests,
       bookings,
-      services,
-      profile,
-      notifications,
-      earnings,
       stats,
+      earnings,
+      notifications: [],
       isAvailable,
+      loading,
+      error,
       feedback,
+      reloadWorkerData: loadWorkerData,
+      showFeedback,
       dismissFeedback,
       toggleAvailability,
       setAvailabilityStatus,
       acceptRequest,
       rejectRequest,
+      startBooking,
+      completeBooking,
+      cancelBooking,
       transitionBookingStatus,
-      addService,
-      updateService,
-      removeService,
-      toggleServiceAvailability,
       updateProfile,
-      markAllNotificationsRead,
-      markNotificationRead,
     }),
     [
+      profile,
+      categories,
       requests,
       bookings,
-      services,
-      profile,
-      notifications,
-      earnings,
       stats,
+      earnings,
       isAvailable,
+      loading,
+      error,
       feedback,
+      loadWorkerData,
+      showFeedback,
       dismissFeedback,
       toggleAvailability,
       setAvailabilityStatus,
       acceptRequest,
       rejectRequest,
+      startBooking,
+      completeBooking,
+      cancelBooking,
       transitionBookingStatus,
-      addService,
-      updateService,
-      removeService,
-      toggleServiceAvailability,
       updateProfile,
-      markAllNotificationsRead,
-      markNotificationRead,
     ]
   );
 
-  return (
-    <WorkerContext.Provider value={value}>{children}</WorkerContext.Provider>
-  );
+  return <WorkerContext.Provider value={value}>{children}</WorkerContext.Provider>;
 }
 
 export function useWorker() {
-  const context = useContext(WorkerContext);
-  if (!context) {
-    throw new Error('useWorker must be used within a WorkerProvider');
+  const ctx = useContext(WorkerContext);
+  if (!ctx) {
+    throw new Error('useWorker must be used inside WorkerProvider');
   }
-  return context;
+  return ctx;
 }

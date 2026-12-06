@@ -2,481 +2,347 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users,
-  UserCheck,
   ShieldCheck,
   Clock,
   ClipboardList,
   Hourglass,
   CheckCircle2,
   XCircle,
+  AlertTriangle,
   ArrowRight,
-  Info,
 } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, PageHeader } from '@/components/common';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  LoadingSpinner,
+  PageHeader,
+} from '@/components/common';
 import {
   AdminStatCard,
   StatusBadge,
   VerificationModal,
   WorkerDetailsModal,
 } from '@/components/admin';
-import {
-  ADMIN_DEMO_NOTICE,
-  BOOKING_TRENDS_DATA,
-  CUSTOMER_GROWTH_DATA,
-  WORKER_REGISTRATION_DATA,
-} from '@/data/admin/dashboardStats';
 import { useAdmin } from '@/context/AdminContext';
 
-/**
- * Reusable compact visual column chart built with Tailwind (zero chart dependencies).
- */
-function MiniBarChart({ data, valueKey, secondaryKey, barClass = 'bg-primary' }) {
-  const maxValue = Math.max(
-    1,
-    ...data.map((d) => Number(d[valueKey]) || 0)
-  );
-
-  return (
-    <div className="flex h-40 items-end gap-2.5 pt-4">
-      {data.map((item) => {
-        const val = Number(item[valueKey]) || 0;
-        const heightPct = Math.max(8, Math.round((val / maxValue) * 100));
-        const secVal = secondaryKey ? Number(item[secondaryKey]) || 0 : null;
-        const secPct =
-          secVal !== null
-            ? Math.max(6, Math.round((secVal / maxValue) * 100))
-            : null;
-
-        return (
-          <div
-            key={item.label}
-            className="flex flex-1 flex-col items-center gap-1.5"
-          >
-            <span className="text-[11px] font-semibold text-ink">{val}</span>
-            <div className="flex h-24 w-full items-end justify-center gap-1 rounded-md bg-background/60 px-1 pt-1">
-              <div
-                className={`w-full max-w-[18px] rounded-t ${barClass} transition-all`}
-                style={{ height: `${heightPct}%` }}
-                title={`${item.label}: ${val}`}
-              />
-              {secPct !== null && (
-                <div
-                  className="w-full max-w-[18px] rounded-t bg-secondary transition-all"
-                  style={{ height: `${secPct}%` }}
-                  title={`${item.label} completed: ${secVal}`}
-                />
-              )}
-            </div>
-            <span className="text-[11px] font-medium text-ink-secondary">
-              {item.label}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * Admin Analytics Dashboard (/admin/dashboard).
- */
 export default function AdminDashboardPage() {
   const {
-    dashboardMetrics,
-    bookings,
+    stats,
     workers,
+    bookings,
     categories,
-    approveWorker,
-    rejectWorker,
-    requestWorkerDocuments,
-    suspendWorker,
-    reactivateWorker,
+    reports,
+    loading,
+    moderateWorker,
   } = useAdmin();
 
-  const [selectedWorker, setSelectedWorker] = useState(null);
-  const [verificationAction, setVerificationAction] = useState(null);
+  const [detailWorker, setDetailWorker] = useState(null);
+  const [modalAction, setModalAction] = useState({ worker: null, type: 'approve' });
 
   const pendingWorkers = useMemo(
-    () => workers.filter((w) => w.verificationStatus === 'Pending Verification'),
+    () =>
+      workers.filter(
+        (w) =>
+          w.verificationStatus === 'pending' ||
+          w.verificationStatus === 'documents_requested'
+      ),
     [workers]
   );
 
   const recentBookings = useMemo(() => bookings.slice(0, 5), [bookings]);
-  const recentWorkers = useMemo(() => workers.slice(0, 5), [workers]);
 
-  const categoryDistribution = useMemo(() => {
-    const top = [...categories]
-      .sort((a, b) => b.workersCount - a.workersCount)
-      .slice(0, 6);
-    const maxWorkers = Math.max(1, ...top.map((c) => c.workersCount));
-    return top.map((c) => ({
-      ...c,
-      pct: Math.round((c.workersCount / maxWorkers) * 100),
-    }));
-  }, [categories]);
-
-  const statusDistribution = useMemo(() => {
-    const statuses = [
-      'Pending',
-      'Accepted',
-      'Confirmed',
-      'In Progress',
-      'Completed',
-      'Cancelled',
+  const statusBreakdown = useMemo(() => {
+    const counts = [
+      { label: 'Pending', count: bookings.filter((b) => b.status === 'PENDING').length, color: 'bg-primary' },
+      { label: 'Accepted', count: bookings.filter((b) => b.status === 'ACCEPTED').length, color: 'bg-secondary' },
+      { label: 'Confirmed', count: bookings.filter((b) => b.status === 'CONFIRMED').length, color: 'bg-emerald-500' },
+      { label: 'In Progress', count: bookings.filter((b) => b.status === 'IN_PROGRESS').length, color: 'bg-teal-600' },
+      { label: 'Completed', count: bookings.filter((b) => b.status === 'COMPLETED').length, color: 'bg-slate-600' },
+      { label: 'Cancelled / Rejected', count: bookings.filter((b) => b.status === 'CANCELLED' || b.status === 'REJECTED').length, color: 'bg-error' },
     ];
-    const total = Math.max(1, bookings.length);
-    return statuses.map((status) => {
-      const count = bookings.filter((b) => b.bookingStatus === status).length;
-      return {
-        status,
-        count,
-        pct: Math.round((count / total) * 100),
-      };
-    });
+    const maxCount = Math.max(1, ...counts.map((c) => c.count));
+    return counts.map((item) => ({
+      ...item,
+      widthPct: Math.max(4, Math.round((item.count / maxCount) * 100)),
+    }));
   }, [bookings]);
 
-  const handleVerificationSubmit = (workerId, actionType, note) => {
-    if (actionType === 'approve') approveWorker(workerId, note);
-    if (actionType === 'reject') rejectWorker(workerId, note);
-    if (actionType === 'docs') requestWorkerDocuments(workerId, note);
-    if (actionType === 'suspend') suspendWorker(workerId, note);
-    if (actionType === 'reactivate') reactivateWorker(workerId, note);
-  };
+  const categoryDistribution = useMemo(() => {
+    return categories.slice(0, 6).map((cat) => {
+      const count = bookings.filter(
+        (b) => (b.category?._id || b.category) === cat._id
+      ).length;
+      return { id: cat._id, name: cat.name, count, isActive: cat.isActive };
+    });
+  }, [categories, bookings]);
+
+  if (loading && workers.length === 0 && bookings.length === 0) {
+    return (
+      <div className="py-20">
+        <LoadingSpinner size="lg" text="Loading platform analytics..." />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Admin Analytics Dashboard"
-        description="Operational oversight across customers, verified workers, bookings, and platform categories."
-        badge={<Badge variant="neutral">Demo Mode</Badge>}
+        title="Platform Overview"
+        description="Live operational telemetry across customers, verified professionals, bookings, and reports."
+        badge={<Badge variant="primary">Live MongoDB Data</Badge>}
       />
 
-      <div
-        role="note"
-        className="flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary-light px-4 py-3 text-xs text-primary"
-      >
-        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{ADMIN_DEMO_NOTICE}</span>
+      {/* Primary KPI Grid */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminStatCard
+          label="Total Customers"
+          value={stats.totalCustomers}
+          helper="Registered customer accounts"
+          icon={Users}
+          variant="primary"
+        />
+        <AdminStatCard
+          label="Verified Workers"
+          value={stats.verifiedWorkers}
+          helper={`${stats.totalWorkers} total profiles`}
+          icon={ShieldCheck}
+          variant="secondary"
+        />
+        <AdminStatCard
+          label="Pending Verifications"
+          value={stats.pendingVerifications}
+          helper="Awaiting review"
+          icon={Clock}
+          variant="primary"
+        />
+        <AdminStatCard
+          label="Total Bookings"
+          value={stats.totalBookings}
+          helper={`Rs. ${stats.completedRevenue.toLocaleString()} completed`}
+          icon={ClipboardList}
+          variant="secondary"
+        />
       </div>
 
-      {/* 8 Required KPI Statistics Cards */}
-      <section aria-label="Platform statistics">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <AdminStatCard
-            label="Total Customers"
-            value={dashboardMetrics.totalCustomers}
-            subtext="Registered demo accounts"
-            icon={Users}
-            tone="primary"
-          />
-          <AdminStatCard
-            label="Total Workers"
-            value={dashboardMetrics.totalWorkers}
-            subtext="Independent professionals"
-            icon={UserCheck}
-            tone="secondary"
-          />
-          <AdminStatCard
-            label="Verified Workers"
-            value={dashboardMetrics.verifiedWorkers}
-            subtext="Approved for direct booking"
-            icon={ShieldCheck}
-            tone="success"
-          />
-          <AdminStatCard
-            label="Pending Verifications"
-            value={dashboardMetrics.pendingVerifications}
-            subtext="Awaiting admin review"
-            icon={Clock}
-            tone="primary"
-          />
-          <AdminStatCard
-            label="Total Bookings"
-            value={dashboardMetrics.totalBookings}
-            subtext="Across all categories"
-            icon={ClipboardList}
-            tone="primary"
-          />
-          <AdminStatCard
-            label="Pending Bookings"
-            value={dashboardMetrics.pendingBookings}
-            subtext="Awaiting worker response"
-            icon={Hourglass}
-            tone="secondary"
-          />
-          <AdminStatCard
-            label="Completed Bookings"
-            value={dashboardMetrics.completedBookings}
-            subtext="Fulfilled service visits"
-            icon={CheckCircle2}
-            tone="success"
-          />
-          <AdminStatCard
-            label="Cancelled Bookings"
-            value={dashboardMetrics.cancelledBookings}
-            subtext="With recorded reasons"
-            icon={XCircle}
-            tone="error"
-          />
-        </div>
-      </section>
+      {/* Operational Health Row */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminStatCard
+          label="Pending Requests"
+          value={stats.pendingBookings}
+          icon={Hourglass}
+          variant="neutral"
+        />
+        <AdminStatCard
+          label="Completed Bookings"
+          value={stats.completedBookings}
+          icon={CheckCircle2}
+          variant="success"
+        />
+        <AdminStatCard
+          label="Cancelled Bookings"
+          value={stats.cancelledBookings}
+          icon={XCircle}
+          variant="error"
+        />
+        <AdminStatCard
+          label="Open Reports"
+          value={stats.openReports}
+          helper={`${reports.length} total complaints`}
+          icon={AlertTriangle}
+          variant="error"
+        />
+      </div>
 
-      {/* Analytics Charts */}
-      <section className="grid gap-6 lg:grid-cols-3">
+      {/* Live Distributions */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader
-            title="Booking Trends"
-            subtitle="Total (navy) vs. completed (teal) — demo"
-            action={<Badge variant="neutral">6 Months</Badge>}
+            title="Live Booking Lifecycle Breakdown"
+            description="Distribution of recent bookings across workflow states"
           />
-          <MiniBarChart
-            data={BOOKING_TRENDS_DATA}
-            valueKey="total"
-            secondaryKey="completed"
-            barClass="bg-primary"
-          />
+          <div className="mt-4 space-y-3">
+            {statusBreakdown.map((item) => (
+              <div key={item.label} className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="font-medium text-ink">{item.label}</span>
+                  <span className="font-semibold text-ink-secondary">{item.count}</span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-background">
+                  <div
+                    className={`h-full rounded-full ${item.color}`}
+                    style={{ width: `${item.widthPct}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
         </Card>
 
         <Card>
           <CardHeader
-            title="Customer Growth"
-            subtitle="Cumulative demo registrations"
-            action={<Badge variant="primary">Demo</Badge>}
-          />
-          <MiniBarChart
-            data={CUSTOMER_GROWTH_DATA}
-            valueKey="count"
-            barClass="bg-primary"
-          />
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Worker Registrations"
-            subtitle="Monthly onboarded professionals (demo)"
-            action={<Badge variant="secondary">Demo</Badge>}
-          />
-          <MiniBarChart
-            data={WORKER_REGISTRATION_DATA}
-            valueKey="count"
-            barClass="bg-secondary"
-          />
-        </Card>
-      </section>
-
-      {/* Distributions */}
-      <section className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader
-            title="Service Category Distribution"
-            subtitle="Registered workers across top categories (demo)"
+            title="Bookings by Service Category"
+            description="Live category volume across platform categories"
             action={
-              <Button
-                as={Link}
+              <Link
                 to="/admin/categories"
-                variant="ghost"
-                size="sm"
-                rightIcon={ArrowRight}
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-secondary"
               >
-                Categories
-              </Button>
+                Manage Categories
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             }
           />
-          <div className="space-y-3">
-            {categoryDistribution.map((cat) => (
-              <div key={cat.id} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-ink">{cat.name}</span>
-                  <span className="text-ink-secondary">
-                    {cat.workersCount} workers
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-background">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${cat.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Booking Status Distribution"
-            subtitle="Live breakdown across current local bookings"
-            action={
-              <Button
-                as={Link}
-                to="/admin/bookings"
-                variant="ghost"
-                size="sm"
-                rightIcon={ArrowRight}
-              >
-                All Bookings
-              </Button>
-            }
-          />
-          <div className="space-y-3">
-            {statusDistribution.map((item) => (
-              <div key={item.status} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <StatusBadge status={item.status} />
-                  <span className="font-medium text-ink">
-                    {item.count} ({item.pct}%)
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-background">
-                  <div
-                    className="h-full rounded-full bg-secondary transition-all"
-                    style={{ width: `${Math.max(item.pct, item.count > 0 ? 6 : 0)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </section>
-
-      {/* Operational Lists */}
-      <section className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <CardHeader
-            title="Pending Verification Requests"
-            subtitle="Workers awaiting approval."
-            action={
-              <Button
-                as={Link}
-                to="/admin/workers"
-                variant="ghost"
-                size="sm"
-                rightIcon={ArrowRight}
-              >
-                Queue
-              </Button>
-            }
-          />
-          {pendingWorkers.length === 0 ? (
-            <p className="py-6 text-center text-xs text-ink-secondary">
-              No pending worker verifications.
-            </p>
-          ) : (
-            <div className="divide-y divide-border">
-              {pendingWorkers.map((worker) => (
+          <div className="mt-4 space-y-2.5">
+            {categoryDistribution.length === 0 ? (
+              <p className="text-xs text-ink-secondary">No service categories configured yet.</p>
+            ) : (
+              categoryDistribution.map((cat) => (
                 <div
-                  key={worker.id}
-                  className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  key={cat.id}
+                  className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-ink">
-                      {worker.name}
-                    </p>
-                    <p className="truncate text-xs text-ink-secondary">
-                      {worker.profession} &middot; {worker.serviceLocation}
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-ink">{cat.name}</span>
+                    {!cat.isActive && <Badge variant="neutral">Inactive</Badge>}
+                  </div>
+                  <span className="font-bold text-primary">{cat.count} bookings</span>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Pending Verification Queue & Recent Bookings */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Worker Verification Queue"
+            description="Newly registered specialists awaiting approval"
+            action={
+              <Link
+                to="/admin/workers"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-secondary"
+              >
+                All Workers
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            }
+          />
+
+          <div className="mt-4 space-y-3">
+            {pendingWorkers.length === 0 ? (
+              <p className="rounded-xl bg-background p-4 text-center text-xs text-ink-secondary">
+                No workers currently pending verification.
+              </p>
+            ) : (
+              pendingWorkers.slice(0, 5).map((worker) => (
+                <div
+                  key={worker._id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3.5"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-ink">
+                        {worker.user?.name || 'Worker'}
+                      </span>
+                      <StatusBadge status={worker.verificationStatus} />
+                    </div>
+                    <p className="mt-0.5 text-xs text-ink-secondary">
+                      {worker.profession} &middot; {worker.locationLabel || 'Area pending'}
                     </p>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setSelectedWorker(worker)}
-                  >
-                    Review
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setDetailWorker(worker)}
+                    >
+                      Inspect
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setModalAction({ worker, type: 'approve' })
+                      }
+                    >
+                      Approve
+                    </Button>
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Recent Worker Registrations"
-            subtitle="Latest onboarded professionals."
-            action={
-              <Button
-                as={Link}
-                to="/admin/workers"
-                variant="ghost"
-                size="sm"
-                rightIcon={ArrowRight}
-              >
-                Directory
-              </Button>
-            }
-          />
-          <div className="divide-y divide-border">
-            {recentWorkers.map((worker) => (
-              <div
-                key={worker.id}
-                className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-ink">
-                    {worker.name}
-                  </p>
-                  <p className="truncate text-xs text-ink-secondary">
-                    {worker.profession} &middot; {worker.joinedDate}
-                  </p>
-                </div>
-                <StatusBadge status={worker.verificationStatus} />
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </Card>
 
         <Card>
           <CardHeader
-            title="Recent Booking Activity"
-            subtitle="Latest platform service bookings."
+            title="Recent Platform Bookings"
+            description="Latest booking activity across all portals"
             action={
-              <Button
-                as={Link}
+              <Link
                 to="/admin/bookings"
-                variant="ghost"
-                size="sm"
-                rightIcon={ArrowRight}
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-secondary"
               >
-                All
-              </Button>
+                All Bookings
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             }
           />
-          <div className="divide-y divide-border">
-            {recentBookings.map((booking) => (
-              <div
-                key={booking.id}
-                className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-ink">
-                    {booking.id} &middot; {booking.serviceTitle}
-                  </p>
-                  <p className="truncate text-xs text-ink-secondary">
-                    {booking.customerName} &rarr; {booking.workerName}
-                  </p>
+
+          <div className="mt-4 space-y-3">
+            {recentBookings.length === 0 ? (
+              <p className="rounded-xl bg-background p-4 text-center text-xs text-ink-secondary">
+                No platform bookings recorded yet.
+              </p>
+            ) : (
+              recentBookings.map((booking) => (
+                <div
+                  key={booking._id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3.5"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-primary">
+                        {booking.bookingCode}
+                      </span>
+                      <StatusBadge status={booking.status} />
+                    </div>
+                    <p className="mt-1 text-sm font-semibold text-ink">
+                      {booking.serviceTitle}
+                    </p>
+                    <p className="text-xs text-ink-secondary">
+                      {booking.customer?.name || 'Customer'} &rarr;{' '}
+                      {booking.worker?.name || 'Worker'}
+                    </p>
+                  </div>
+                  <span className="text-sm font-bold text-ink">
+                    Rs. {Number(booking.finalPrice ?? booking.estimatedPrice ?? 0).toLocaleString()}
+                  </span>
                 </div>
-                <StatusBadge status={booking.bookingStatus} />
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </Card>
-      </section>
+      </div>
 
       <WorkerDetailsModal
-        worker={selectedWorker}
-        isOpen={Boolean(selectedWorker)}
-        onClose={() => setSelectedWorker(null)}
-        onOpenVerificationAction={(worker, actionType) =>
-          setVerificationAction({ worker, actionType })
+        worker={detailWorker}
+        isOpen={Boolean(detailWorker)}
+        onClose={() => setDetailWorker(null)}
+        onOpenVerificationAction={(worker, type) =>
+          setModalAction({ worker, type })
         }
       />
 
       <VerificationModal
-        isOpen={Boolean(verificationAction)}
-        onClose={() => setVerificationAction(null)}
-        worker={verificationAction?.worker}
-        actionType={verificationAction?.actionType}
-        onSubmit={handleVerificationSubmit}
+        isOpen={Boolean(modalAction.worker)}
+        onClose={() => setModalAction({ worker: null, type: 'approve' })}
+        worker={modalAction.worker}
+        actionType={modalAction.type}
+        onSubmit={moderateWorker}
       />
     </div>
   );

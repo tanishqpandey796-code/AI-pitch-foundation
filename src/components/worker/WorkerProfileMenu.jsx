@@ -1,19 +1,33 @@
 import { useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronDown, UserCheck, CalendarClock, Home } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ChevronDown, UserCheck, CalendarClock, LogOut, Home } from 'lucide-react';
 import { useWorker } from '@/context/WorkerContext';
+import { useAuth } from '@/context/AuthContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useClickOutside } from '@/hooks/useClickOutside';
+import { buildInitialsAvatar } from '@/utils/avatars';
 
-/**
- * Worker avatar button and dropdown menu in TopNav.
- */
 export default function WorkerProfileMenu() {
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const { profile, isAvailable } = useWorker();
   const menu = useDisclosure(false);
   const containerRef = useRef(null);
 
   useClickOutside(containerRef, menu.isOpen, menu.close);
+
+  const displayName = profile?.user?.name || user?.name || 'Worker';
+  const avatarUrl =
+    profile?.user?.avatarUrl ||
+    user?.avatarUrl ||
+    buildInitialsAvatar(displayName, '#E6F8F6', '#0D9488');
+  const profession = profile?.profession || 'Service Professional';
+
+  const handleLogout = async () => {
+    menu.close();
+    await logout();
+    navigate('/login');
+  };
 
   return (
     <div ref={containerRef} className="relative">
@@ -25,12 +39,12 @@ export default function WorkerProfileMenu() {
         className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-left transition-colors hover:bg-background"
       >
         <img
-          src={profile.photo}
-          alt={profile.fullName}
+          src={avatarUrl}
+          alt={displayName}
           className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
         />
         <span className="hidden max-w-[115px] truncate text-sm font-medium text-ink sm:block">
-          {profile.fullName}
+          {displayName}
         </span>
         <ChevronDown
           className="hidden h-4 w-4 text-ink-secondary sm:block"
@@ -45,10 +59,10 @@ export default function WorkerProfileMenu() {
         >
           <div className="border-b border-border px-3 py-2.5">
             <p className="truncate text-sm font-semibold text-ink">
-              {profile.fullName}
+              {displayName}
             </p>
             <p className="truncate text-xs text-ink-secondary">
-              {profile.profession} &middot; {isAvailable ? 'Online' : 'Offline'}
+              {profession} &middot; {isAvailable ? 'Online' : 'Offline'}
             </p>
           </div>
 
@@ -71,9 +85,6 @@ export default function WorkerProfileMenu() {
               <CalendarClock className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
               <span>My Bookings</span>
             </Link>
-          </div>
-
-          <div className="border-t border-border pt-1">
             <Link
               to="/"
               onClick={menu.close}
@@ -83,6 +94,18 @@ export default function WorkerProfileMenu() {
               <Home className="h-4 w-4" aria-hidden="true" />
               <span>Public Home</span>
             </Link>
+          </div>
+
+          <div className="border-t border-border pt-1">
+            <button
+              type="button"
+              onClick={handleLogout}
+              role="menuitem"
+              className="flex w-full min-h-[40px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-error hover:bg-error-light"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
       )}
