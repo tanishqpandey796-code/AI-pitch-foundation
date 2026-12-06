@@ -9,6 +9,7 @@ import {
   VERIFICATION_STATUSES,
 } from '../constants/userRoles.js';
 import { cancelBookingByActor } from '../services/bookingService.js';
+import { createAndEmitNotification } from '../services/notificationService.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -156,6 +157,15 @@ export const approveWorker = asyncHandler(async (req, res) => {
     accountStatus: ACCOUNT_STATUSES.ACTIVE,
   });
 
+  await createAndEmitNotification({
+    userId: workerProfile.user,
+    title: 'Verification Approved',
+    message:
+      req.body.note ||
+      'Your worker profile has been verified and activated by an administrator.',
+    type: 'verification',
+  });
+
   res
     .status(200)
     .json(new ApiResponse(200, workerProfile, 'Worker approved and verified'));
@@ -180,6 +190,13 @@ export const rejectWorker = asyncHandler(async (req, res) => {
   if (!workerProfile) {
     throw new ApiError(404, 'Worker profile not found');
   }
+
+  await createAndEmitNotification({
+    userId: workerProfile.user,
+    title: 'Verification Rejected',
+    message: `Your verification application was rejected: ${req.body.reason}`,
+    type: 'verification',
+  });
 
   res
     .status(200)
@@ -208,6 +225,13 @@ export const requestWorkerDocuments = asyncHandler(async (req, res) => {
     throw new ApiError(404, 'Worker profile not found');
   }
 
+  await createAndEmitNotification({
+    userId: workerProfile.user,
+    title: 'Additional Verification Details Requested',
+    message: `Administrator note: ${req.body.reason}`,
+    type: 'verification',
+  });
+
   res
     .status(200)
     .json(
@@ -235,6 +259,13 @@ export const suspendWorker = asyncHandler(async (req, res) => {
     reviewedBy: req.user._id,
   });
   await workerProfile.save();
+
+  await createAndEmitNotification({
+    userId: workerProfile.user,
+    title: 'Worker Account Suspended',
+    message: `Your account has been suspended by an administrator: ${req.body.reason}`,
+    type: 'verification',
+  });
 
   res
     .status(200)

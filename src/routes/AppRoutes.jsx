@@ -14,11 +14,13 @@ import CustomerDashboardPage from '@/pages/customer/CustomerDashboardPage';
 import CustomerServicesPage from '@/pages/customer/CustomerServicesPage';
 import CustomerWorkersPage from '@/pages/customer/CustomerWorkersPage';
 import CustomerBookingsPage from '@/pages/customer/CustomerBookingsPage';
+import CustomerMessagesPage from '@/pages/customer/CustomerMessagesPage';
 import CustomerProfilePage from '@/pages/customer/CustomerProfilePage';
 
 import WorkerDashboardPage from '@/pages/worker/WorkerDashboardPage';
 import WorkerRequestsPage from '@/pages/worker/WorkerRequestsPage';
 import WorkerBookingsPage from '@/pages/worker/WorkerBookingsPage';
+import WorkerMessagesPage from '@/pages/worker/WorkerMessagesPage';
 import WorkerServicesPage from '@/pages/worker/WorkerServicesPage';
 import WorkerProfilePage from '@/pages/worker/WorkerProfilePage';
 
@@ -56,6 +58,8 @@ export default function AppRoutes() {
         <Route path="services" element={<CustomerServicesPage />} />
         <Route path="workers" element={<CustomerWorkersPage />} />
         <Route path="bookings" element={<CustomerBookingsPage />} />
+        <Route path="messages" element={<CustomerMessagesPage />} />
+        <Route path="messages/:conversationId" element={<CustomerMessagesPage />} />
         <Route path="profile" element={<CustomerProfilePage />} />
       </Route>
 
@@ -74,6 +78,8 @@ export default function AppRoutes() {
         <Route path="dashboard" element={<WorkerDashboardPage />} />
         <Route path="requests" element={<WorkerRequestsPage />} />
         <Route path="bookings" element={<WorkerBookingsPage />} />
+        <Route path="messages" element={<WorkerMessagesPage />} />
+        <Route path="messages/:conversationId" element={<WorkerMessagesPage />} />
         <Route path="services" element={<WorkerServicesPage />} />
         <Route path="profile" element={<WorkerProfilePage />} />
       </Route>

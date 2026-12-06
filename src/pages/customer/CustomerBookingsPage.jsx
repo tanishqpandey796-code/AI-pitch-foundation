@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
@@ -6,6 +7,7 @@ import {
   Clock,
   CreditCard,
   MapPin,
+  MessageSquare,
   RefreshCw,
   Search,
   Star,
@@ -332,6 +334,19 @@ export default function CustomerBookingsPage() {
                       >
                         Details
                       </Button>
+                      {['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].includes(
+                        booking.status
+                      ) && (
+                        <Button
+                          as={Link}
+                          to={`/customer/messages?bookingId=${booking._id}`}
+                          size="sm"
+                          variant="outline"
+                          leftIcon={MessageSquare}
+                        >
+                          Chat
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -440,6 +455,21 @@ export default function CustomerBookingsPage() {
                   </div>
                 </div>
               )}
+
+            {['ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].includes(
+              detailBooking.status
+            ) && (
+              <div className="flex justify-end border-t border-[#E5EAF1] pt-3">
+                <Button
+                  as={Link}
+                  to={`/customer/messages?bookingId=${detailBooking._id}`}
+                  leftIcon={MessageSquare}
+                  onClick={() => setDetailBooking(null)}
+                >
+                  Open Booking Chat
+                </Button>
+              </div>
+            )}
           </div>
         </Modal>
       )}

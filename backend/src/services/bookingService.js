@@ -5,7 +5,11 @@ import { Category } from '../models/Category.js';
 import { WorkerProfile } from '../models/WorkerProfile.js';
 import { Address } from '../models/Address.js';
 import { Payment } from '../models/Payment.js';
-import { Notification } from '../models/Notification.js';
+import {
+  createAndEmitNotification,
+  notifyActiveAdmins,
+} from './notificationService.js';
+import { ensureConversationForBooking } from './chatService.js';
 import {
   ACTIVE_BOOKING_STATUSES,
   ALLOWED_BOOKING_TRANSITIONS,
@@ -121,8 +125,8 @@ export async function createBookingRequest(customerUser, payload) {
     status: PAYMENT_STATUS.PENDING,
   });
 
-  await Notification.create({
-    user: workerProfile.user._id,
+  await createAndEmitNotification({
+    userId: workerProfile.user._id,
     title: `New Booking Request (${booking.bookingCode})`,
     message: `${customerUser.name} requested ${booking.serviceTitle} on ${booking.scheduledDate}.`,
     type: 'booking',
@@ -274,8 +278,12 @@ export async function acceptWorkerBooking(bookingId, workerUser) {
     );
   }
 
-  await Notification.create({
-    user: updated.customer,
+  if (mongoose.connection.readyState === 1) {
+    await ensureConversationForBooking(updated);
+  }
+
+  await createAndEmitNotification({
+    userId: updated.customer,
     title: `Booking Accepted (${updated.bookingCode})`,
     message: `${workerUser.name} accepted ${updated.serviceTitle}. Please confirm to lock your appointment.`,
     type: 'booking',
@@ -326,8 +334,8 @@ export async function confirmBookingByCustomer(bookingId, customerUser) {
     );
   }
 
-  await Notification.create({
-    user: updated.worker,
+  await createAndEmitNotification({
+    userId: updated.worker,
     title: `Booking Confirmed (${updated.bookingCode})`,
     message: `${customerUser.name} confirmed ${updated.serviceTitle} on ${updated.scheduledDate}.`,
     type: 'booking',
@@ -382,6 +390,14 @@ export async function rejectWorkerBooking(bookingId, workerUser, reason) {
     { $set: { status: PAYMENT_STATUS.CANCELLED } }
   );
 
+  await createAndEmitNotification({
+    userId: updated.customer,
+    title: `Booking Rejected (${updated.bookingCode})`,
+    message: `${workerUser.name} rejected ${updated.serviceTitle}: ${reason}`,
+    type: 'booking',
+    relatedBooking: updated._id,
+  });
+
   return updated;
 }
 
@@ -419,6 +435,14 @@ export async function startWorkerBooking(bookingId, workerUser) {
   if (!updated) {
     throw new ApiError(409, 'Booking must be CONFIRMED before starting');
   }
+
+  await createAndEmitNotification({
+    userId: updated.customer,
+    title: `Service Started (${updated.bookingCode})`,
+    message: `${workerUser.name} marked ${updated.serviceTitle} as In Progress.`,
+    type: 'booking',
+    relatedBooking: updated._id,
+  });
 
   return updated;
 }
@@ -493,13 +517,12 @@ export async function completeWorkerBooking(bookingId, workerUser, payload = {})
   };
 
   let session;
+  let completedBooking;
   try {
     session = await mongoose.startSession();
-    let result;
     await session.withTransaction(async () => {
-      result = await runCompletion(session);
+      completedBooking = await runCompletion(session);
     });
-    return result;
   } catch (err) {
     // Standalone MongoDB without replica set throws code 20 / IllegalOperation on transactions
     if (
@@ -508,12 +531,24 @@ export async function completeWorkerBooking(bookingId, workerUser, payload = {})
     ) {
       if (err instanceof ApiError) throw err;
     }
-    return runCompletion(null);
+    completedBooking = await runCompletion(null);
   } finally {
     if (session) {
       await session.endSession();
     }
   }
+
+  if (completedBooking) {
+    await createAndEmitNotification({
+      userId: completedBooking.customer,
+      title: `Service Completed (${completedBooking.bookingCode})`,
+      message: `${workerUser.name} completed ${completedBooking.serviceTitle}. You can now submit a review.`,
+      type: 'booking',
+      relatedBooking: completedBooking._id,
+    });
+  }
+
+  return completedBooking;
 }
 
 export async function cancelBookingByActor(bookingId, actorUser, reason) {
@@ -566,6 +601,54 @@ export async function cancelBookingByActor(bookingId, actorUser, reason) {
     { booking: updated._id },
     { $set: { status: PAYMENT_STATUS.CANCELLED } }
   );
+
+  const actorIdStr = String(actorUser._id);
+  const customerIdStr = String(updated.customer);
+  const workerIdStr = String(updated.worker);
+
+  if (actorIdStr === customerIdStr) {
+    await createAndEmitNotification({
+      userId: updated.worker,
+      title: `Booking Cancelled (${updated.bookingCode})`,
+      message: `${actorUser.name} cancelled ${updated.serviceTitle}: ${reason}`,
+      type: 'booking',
+      relatedBooking: updated._id,
+    });
+  } else if (actorIdStr === workerIdStr) {
+    await createAndEmitNotification({
+      userId: updated.customer,
+      title: `Booking Cancelled (${updated.bookingCode})`,
+      message: `${actorUser.name} cancelled ${updated.serviceTitle}: ${reason}`,
+      type: 'booking',
+      relatedBooking: updated._id,
+    });
+  } else {
+    await Promise.all([
+      createAndEmitNotification({
+        userId: updated.customer,
+        title: `Booking Cancelled by Admin (${updated.bookingCode})`,
+        message: `${updated.serviceTitle} was cancelled by administrator: ${reason}`,
+        type: 'booking',
+        relatedBooking: updated._id,
+      }),
+      createAndEmitNotification({
+        userId: updated.worker,
+        title: `Booking Cancelled by Admin (${updated.bookingCode})`,
+        message: `${updated.serviceTitle} was cancelled by administrator: ${reason}`,
+        type: 'booking',
+        relatedBooking: updated._id,
+      }),
+    ]);
+  }
+
+  if (actorUser.role !== USER_ROLES.ADMIN) {
+    await notifyActiveAdmins({
+      title: `Booking Cancelled (${updated.bookingCode})`,
+      message: `${actorUser.name} (${actorUser.role}) cancelled ${updated.serviceTitle}: ${reason}`,
+      type: 'booking',
+      relatedBooking: updated._id,
+    });
+  }
 
   return updated;
 }

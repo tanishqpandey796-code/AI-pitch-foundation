@@ -6,9 +6,28 @@ const API_TIMEOUT = Number(import.meta.env.VITE_API_TIMEOUT) || 15000;
 let inMemoryAccessToken = null;
 let unauthorizedHandler = null;
 let refreshPromise = null;
+const tokenChangeListeners = new Set();
+
+export function registerTokenListener(listener) {
+  tokenChangeListeners.add(listener);
+  return () => {
+    tokenChangeListeners.delete(listener);
+  };
+}
+
+function notifyTokenListeners(token) {
+  tokenChangeListeners.forEach((listener) => {
+    try {
+      listener(token);
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
 
 export function setAccessToken(token) {
   inMemoryAccessToken = token || null;
+  notifyTokenListeners(inMemoryAccessToken);
 }
 
 export function getAccessToken() {
@@ -17,6 +36,7 @@ export function getAccessToken() {
 
 export function clearAccessToken() {
   inMemoryAccessToken = null;
+  notifyTokenListeners(null);
 }
 
 export function registerUnauthorizedHandler(handler) {

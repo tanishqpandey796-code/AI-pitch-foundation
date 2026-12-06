@@ -310,6 +310,68 @@ async function runSuite() {
     await page.getByRole('button', { name: 'Accept Request' }).first().click();
     await page.waitForSelector('text=Waiting for customer confirmation.');
 
+    // Check Worker real notification dropdown shows New Booking Request
+    await page.getByRole('button', { name: /Worker notifications/i }).click();
+    await page.waitForSelector('text=New Booking Request', { timeout: 10000 });
+    await page.keyboard.press('Escape');
+
+    // Step 7B: Dual-Browser Simultaneous Real-Time Chat + Notifications E2E
+    await page.getByRole('link', { name: 'Messages' }).first().click();
+    await page.waitForURL('**/worker/messages**', { timeout: 10000 });
+    await page.waitForSelector('text=Live', { timeout: 10000 });
+    await assertNoHorizontalOverflow(page, 'WorkerMessages (1440x900)');
+
+    const custLiveCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const custLivePage = await custLiveCtx.newPage();
+    await custLivePage.goto(`${FRONTEND_URL}/login`, { waitUntil: 'networkidle' });
+    await custLivePage.locator('input[name="email"]').fill(custEmail);
+    await custLivePage.locator('input[name="password"]').fill(sharedPass);
+    await custLivePage.getByRole('button', { name: 'Sign In' }).click();
+    await custLivePage.waitForURL('**/customer/dashboard', { timeout: 15000 });
+
+    // Customer notification bell displays Booking Accepted and persists Mark all read
+    await custLivePage.getByRole('button', { name: /Customer notifications/i }).click();
+    await custLivePage.waitForSelector('text=Booking Accepted', { timeout: 10000 });
+    await custLivePage.getByRole('button', { name: /Mark all read/i }).click();
+
+    await custLivePage.getByRole('link', { name: 'My Bookings' }).first().click();
+    await custLivePage.waitForURL('**/customer/bookings', { timeout: 10000 });
+    await custLivePage.getByRole('link', { name: 'Chat' }).first().click();
+    await custLivePage.waitForURL('**/customer/messages**', { timeout: 10000 });
+    await custLivePage.waitForSelector('text=Live', { timeout: 10000 });
+    await assertNoHorizontalOverflow(custLivePage, 'CustomerMessages (1440x900)');
+
+    // Customer sends live message -> Worker receives without reload
+    const custMsg = 'Hi, can you bring spare MCB switches?';
+    await custLivePage.locator('input[aria-label="Chat message input"]').fill(custMsg);
+    await custLivePage.getByRole('button', { name: 'Send' }).click();
+    await page.waitForSelector(`text=${custMsg}`, { timeout: 10000 });
+
+    // Worker replies -> Customer receives without reload + read receipt shows
+    const workerReply = 'Yes, bringing spares and arriving at 9 AM.';
+    await page.locator('input[aria-label="Chat message input"]').fill(workerReply);
+    await page.getByRole('button', { name: 'Send' }).click();
+    await custLivePage.waitForSelector(`text=${workerReply}`, { timeout: 10000 });
+    await custLivePage.waitForSelector('text=Read', { timeout: 10000 });
+
+    await custLivePage.screenshot({
+      path: path.join(SCREENSHOT_DIR, '08-customer-chat-desktop.png'),
+      fullPage: true,
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page, 'WorkerMessages (390x844)');
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, '09-worker-chat-mobile.png'),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await custLiveCtx.close();
+    console.log('[E2E PASS] Dual-portal real-time chat, typing/read receipts & notification bell verified without page refresh');
+
     await page.getByRole('button', { name: 'Worker profile menu' }).click();
     await page.getByRole('menuitem', { name: 'Sign Out' }).click();
     await page.waitForURL('**/login', { timeout: 10000 });

@@ -11,6 +11,7 @@ export { default as TopNav } from './TopNav';
 export { default as ResponsiveNav } from './ResponsiveNav';
 export { default as PlaceholderPage } from './PlaceholderPage';
 export { default as EmptyState } from './EmptyState';
+export { default as ChatWorkspace } from './ChatWorkspace';
 export { default as NotificationDropdown } from './NotificationDropdown';
 export { default as ProtectedRoute } from './ProtectedRoute';
 export { default as RoleBasedRoute } from './RoleBasedRoute';

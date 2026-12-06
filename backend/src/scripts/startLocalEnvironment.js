@@ -1,3 +1,4 @@
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import 'dotenv/config';
@@ -11,6 +12,8 @@ import {
   startLocalDiskMongo,
 } from '../config/localDatabase.js';
 import { Category } from '../models/Category.js';
+import { attachSocketServer } from '../socket/socketServer.js';
+import { setSocketIO } from '../socket/socketEmitter.js';
 import { INITIAL_CATEGORIES } from './seedCategories.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -39,14 +42,17 @@ export async function startLocalEnvironment({
   await connectDatabase(localUri);
   await seedMissingInitialCategories();
 
+  const httpServer = http.createServer(app);
+  const io = attachSocketServer(httpServer);
+
   const server = await new Promise((resolve) => {
-    const httpServer = app.listen(port, () => {
+    httpServer.listen(port, () => {
       if (!quiet) {
         console.log(
           `Local persistent MongoDB (WiredTiger) started at ${dbPath}`
         );
         console.log(
-          `Direct Services Platform API listening on http://localhost:${port} (dev:local)`
+          `Direct Services Platform API + Socket.IO listening on http://localhost:${port} (dev:local)`
         );
       }
       resolve(httpServer);
@@ -58,8 +64,12 @@ export async function startLocalEnvironment({
     if (closed) return;
     closed = true;
     if (!quiet && signal) {
-      console.log(`Received ${signal}. Shutting down server and preserving local DB files...`);
+      console.log(
+        `Received ${signal}. Shutting down server and preserving local DB files...`
+      );
     }
+    io.close();
+    setSocketIO(null);
     await new Promise((resolve) => {
       server.close(() => resolve());
     });
@@ -69,6 +79,7 @@ export async function startLocalEnvironment({
   return {
     mongod,
     server,
+    io,
     dbPath,
     localUri,
     stopAll,
@@ -97,7 +108,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       envHandle = handle;
     })
     .catch(async (error) => {
-      console.error('Failed to start local development environment:', error.message);
+      console.error(
+        'Failed to start local development environment:',
+        error.message
+      );
       if (envHandle) {
         await envHandle.stopAll().catch(() => {});
       }

@@ -4,6 +4,7 @@ import {
   Wrench,
   Users,
   CalendarCheck,
+  MessageSquare,
   UserCircle,
   Home,
   AlertCircle,
@@ -17,19 +18,30 @@ import {
   CustomerBookingModal,
 } from '@/components/customer';
 import { CustomerProvider, useCustomer } from '@/context/CustomerContext';
+import { useSocket } from '@/context/SocketContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
 
-const CUSTOMER_NAV_ITEMS = [
-  { to: '/customer/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/customer/services', label: 'Browse Services', icon: Wrench },
-  { to: '/customer/workers', label: 'Find Workers', icon: Users },
-  { to: '/customer/bookings', label: 'My Bookings', icon: CalendarCheck },
-  { to: '/customer/profile', label: 'My Profile', icon: UserCircle },
-];
+function buildCustomerNavItems(unreadMessageCount) {
+  return [
+    { to: '/customer/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/customer/services', label: 'Browse Services', icon: Wrench },
+    { to: '/customer/workers', label: 'Find Workers', icon: Users },
+    { to: '/customer/bookings', label: 'My Bookings', icon: CalendarCheck },
+    {
+      to: '/customer/messages',
+      label: 'Messages',
+      icon: MessageSquare,
+      badge: unreadMessageCount,
+    },
+    { to: '/customer/profile', label: 'My Profile', icon: UserCircle },
+  ];
+}
 
 function CustomerLayoutShell() {
   const mobileMenu = useDisclosure(false);
   const { error, reloadCustomerData } = useCustomer();
+  const { unreadMessageCount } = useSocket();
+  const navItems = buildCustomerNavItems(unreadMessageCount);
 
   const sidebarFooter = (
     <Link
@@ -54,7 +66,7 @@ function CustomerLayoutShell() {
       <Sidebar
         portalName="Customer"
         badgeVariant="primary"
-        navItems={CUSTOMER_NAV_ITEMS}
+        navItems={navItems}
         footer={sidebarFooter}
       />
 
@@ -63,7 +75,7 @@ function CustomerLayoutShell() {
         onClose={mobileMenu.close}
         portalName="Customer"
         badgeVariant="primary"
-        navItems={CUSTOMER_NAV_ITEMS}
+        navItems={navItems}
         footer={sidebarFooter}
       />
 

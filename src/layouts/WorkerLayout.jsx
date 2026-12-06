@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   Inbox,
   CalendarClock,
+  MessageSquare,
   Briefcase,
   UserCheck,
   Home,
@@ -20,19 +21,30 @@ import {
   WorkerMobileBottomNav,
 } from '@/components/worker';
 import { WorkerProvider, useWorker } from '@/context/WorkerContext';
+import { useSocket } from '@/context/SocketContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { cn } from '@/utils/cn';
 
-const WORKER_NAV_ITEMS = [
-  { to: '/worker/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/worker/requests', label: 'Booking Requests', icon: Inbox },
-  { to: '/worker/bookings', label: 'My Bookings', icon: CalendarClock },
-  { to: '/worker/services', label: 'My Services', icon: Briefcase },
-  { to: '/worker/profile', label: 'My Profile', icon: UserCheck },
-];
+function buildWorkerNavItems(unreadMessageCount) {
+  return [
+    { to: '/worker/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/worker/requests', label: 'Booking Requests', icon: Inbox },
+    { to: '/worker/bookings', label: 'My Bookings', icon: CalendarClock },
+    {
+      to: '/worker/messages',
+      label: 'Messages',
+      icon: MessageSquare,
+      badge: unreadMessageCount,
+    },
+    { to: '/worker/services', label: 'My Services', icon: Briefcase },
+    { to: '/worker/profile', label: 'My Profile', icon: UserCheck },
+  ];
+}
 
 function WorkerLayoutShell() {
   const mobileMenu = useDisclosure(false);
+  const { unreadMessageCount } = useSocket();
+  const navItems = buildWorkerNavItems(unreadMessageCount);
   const {
     profile,
     isAvailable,
@@ -78,7 +90,7 @@ function WorkerLayoutShell() {
       <Sidebar
         portalName="Worker"
         badgeVariant="secondary"
-        navItems={WORKER_NAV_ITEMS}
+        navItems={navItems}
         footer={sidebarFooter}
       />
 
@@ -87,7 +99,7 @@ function WorkerLayoutShell() {
         onClose={mobileMenu.close}
         portalName="Worker"
         badgeVariant="secondary"
-        navItems={WORKER_NAV_ITEMS}
+        navItems={navItems}
         footer={sidebarFooter}
       />
 

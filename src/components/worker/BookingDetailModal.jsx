@@ -1,4 +1,5 @@
-import { Calendar, Clock, CreditCard, CheckCircle2 } from 'lucide-react';
+import { Calendar, Clock, CreditCard, CheckCircle2, MessageSquare } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Button, Modal } from '@/components/common';
 import { VALID_BOOKING_TRANSITIONS } from '@/context/WorkerContext';
 import { formatBookingStatus } from '@/utils/statusFormat';
@@ -36,6 +37,18 @@ export default function BookingDetailModal({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
+
+          {!isPendingRequest && item.status !== 'REJECTED' && (
+            <Button
+              as={Link}
+              to={`/worker/messages?bookingId=${item._id}`}
+              variant="outline"
+              leftIcon={MessageSquare}
+              onClick={onClose}
+            >
+              Chat
+            </Button>
+          )}
 
           {isPendingRequest && (
             <>

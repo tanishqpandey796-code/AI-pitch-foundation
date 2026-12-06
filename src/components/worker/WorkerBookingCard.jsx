@@ -1,4 +1,5 @@
-import { Calendar, Clock, Eye } from 'lucide-react';
+import { Calendar, Clock, Eye, MessageSquare } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Badge, Button, Card } from '@/components/common';
 import { VALID_BOOKING_TRANSITIONS } from '@/context/WorkerContext';
 import BookingStatusBadge from './BookingStatusBadge';
@@ -98,6 +99,18 @@ export default function WorkerBookingCard({
             >
               Details
             </Button>
+
+            {booking.status !== 'PENDING' && booking.status !== 'REJECTED' && (
+              <Button
+                as={Link}
+                to={`/worker/messages?bookingId=${booking._id}`}
+                variant="outline"
+                size="sm"
+                leftIcon={MessageSquare}
+              >
+                Chat
+              </Button>
+            )}
 
             {canStart && (
               <Button

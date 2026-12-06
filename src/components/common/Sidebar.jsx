@@ -38,6 +38,11 @@ export function SidebarNavList({ items = [], onNavigate }) {
                   />
                 )}
                 <span className="truncate">{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-bold text-white">
+                    {item.badge}
+                  </span>
+                )}
               </>
             )}
           </NavLink>

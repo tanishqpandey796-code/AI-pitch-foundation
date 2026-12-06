@@ -7,6 +7,7 @@ import {
   PUBLIC_REGISTER_ROLES,
   USER_ROLES,
 } from '../constants/userRoles.js';
+import { notifyActiveAdmins } from './notificationService.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
   generateAccessToken,
@@ -65,6 +66,12 @@ export async function registerUser(payload) {
       user: user._id,
       profession: payload.profession || 'Service Professional',
       experienceYears: payload.experienceYears ?? 0,
+    });
+
+    await notifyActiveAdmins({
+      title: 'New Worker Registration',
+      message: `${user.name} (${payload.profession || 'Service Professional'}) registered and awaits verification.`,
+      type: 'verification',
     });
   }
 

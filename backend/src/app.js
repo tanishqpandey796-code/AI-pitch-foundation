@@ -20,6 +20,8 @@ import bookingRoutes, {
 } from './routes/bookingRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import chatRoutes from './routes/chatRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
 
 const app = express();
 
@@ -93,6 +95,8 @@ app.use('/api/v1/bookings', bookingRoutes);
 app.use('/api/v1/worker/bookings', workerBookingRouter);
 app.use('/api/v1/reviews', reviewRoutes);
 app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1/chat', chatRoutes);
+app.use('/api/v1/notifications', notificationRoutes);
 
 // 404 & Central Error Handling
 app.use(notFoundHandler);
