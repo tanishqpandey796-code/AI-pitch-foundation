@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Inbox, AlertTriangle, ArrowRight } from 'lucide-react';
 import { Badge, Button, Card, Modal, PageHeader } from '@/components/common';
 import {
@@ -18,6 +18,7 @@ import { cn } from '@/utils/cn';
  * or reject with a required reason.
  */
 export default function WorkerRequestsPage() {
+  const navigate = useNavigate();
   const {
     requests,
     isAvailable,
@@ -129,7 +130,7 @@ export default function WorkerRequestsPage() {
           }
           onAction={
             requests.length === 0
-              ? undefined
+              ? () => navigate('/worker/bookings')
               : () => setCategoryFilter('All')
           }
         />

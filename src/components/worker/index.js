@@ -2,7 +2,7 @@ export { default as WorkerStatCard } from './WorkerStatCard';
 export { default as BookingStatusBadge } from './BookingStatusBadge';
 export { default as AvailabilityToggle } from './AvailabilityToggle';
 export { default as CustomerInfoCard } from './CustomerInfoCard';
-export { default as EmptyState } from './EmptyState';
+export { EmptyState } from '@/components/common';
 export { default as ProfileSection } from './ProfileSection';
 export { default as BookingRequestCard } from './BookingRequestCard';
 export { default as WorkerBookingCard } from './WorkerBookingCard';

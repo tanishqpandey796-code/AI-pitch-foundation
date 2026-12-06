@@ -1,7 +1,8 @@
-import { Button, Card } from '@/components/common';
+import Button from './Button';
+import Card from './Card';
 
 /**
- * Clean empty-state panel for empty request queues, filtered tabs, or services.
+ * Shared empty-state panel for empty lists, queues, or filtered views.
  */
 export default function EmptyState({
   icon: Icon,

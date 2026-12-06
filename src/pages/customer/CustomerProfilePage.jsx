@@ -35,6 +35,7 @@ export default function CustomerProfilePage() {
     defaultLocation: profile.defaultLocation,
   });
   const [savedMessage, setSavedMessage] = useState('');
+  const [profileErrors, setProfileErrors] = useState({});
 
   const addressModal = useDisclosure(false);
   const [newAddress, setNewAddress] = useState({
@@ -43,10 +44,32 @@ export default function CustomerProfilePage() {
     area: SERVICE_LOCATIONS[0].value,
     isDefault: false,
   });
+  const [addressErrors, setAddressErrors] = useState({});
 
   const handleProfileSave = (event) => {
     event.preventDefault();
-    updateProfile(formState);
+    const nextErrors = {};
+    if (!formState.fullName.trim()) {
+      nextErrors.fullName = 'Full name is required.';
+    }
+    if (
+      !formState.email.trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formState.email)
+    ) {
+      nextErrors.email = 'Enter a valid email address.';
+    }
+    if (!formState.phone.trim() || formState.phone.trim().length < 7) {
+      nextErrors.phone = 'Enter a valid phone number.';
+    }
+    setProfileErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    updateProfile({
+      ...formState,
+      fullName: formState.fullName.trim(),
+      email: formState.email.trim(),
+      phone: formState.phone.trim(),
+    });
     setSavedMessage('Profile details updated in local session.');
   };
 
@@ -61,13 +84,28 @@ export default function CustomerProfilePage() {
 
   const handleAddAddress = (event) => {
     event.preventDefault();
-    addAddress(newAddress);
+    const nextErrors = {};
+    if (!newAddress.label.trim()) {
+      nextErrors.label = 'Address label is required.';
+    }
+    if (!newAddress.street.trim() || newAddress.street.trim().length < 5) {
+      nextErrors.street = 'Enter a valid street address.';
+    }
+    setAddressErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    addAddress({
+      ...newAddress,
+      label: newAddress.label.trim(),
+      street: newAddress.street.trim(),
+    });
     setNewAddress({
       label: '',
       street: '',
       area: SERVICE_LOCATIONS[0].value,
       isDefault: false,
     });
+    setAddressErrors({});
     addressModal.close();
   };
 
@@ -87,14 +125,18 @@ export default function CustomerProfilePage() {
             subtitle="Used when you submit a direct booking request to a professional."
           />
 
-          <form onSubmit={handleProfileSave} className="space-y-4">
+          <form onSubmit={handleProfileSave} noValidate className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
                 label="Full Name"
                 leftIcon={User}
                 value={formState.fullName}
+                error={profileErrors.fullName}
                 onChange={(event) => {
                   setSavedMessage('');
+                  if (profileErrors.fullName) {
+                    setProfileErrors((p) => ({ ...p, fullName: undefined }));
+                  }
                   setFormState((prev) => ({
                     ...prev,
                     fullName: event.target.value,
@@ -107,8 +149,12 @@ export default function CustomerProfilePage() {
                 type="email"
                 leftIcon={Mail}
                 value={formState.email}
+                error={profileErrors.email}
                 onChange={(event) => {
                   setSavedMessage('');
+                  if (profileErrors.email) {
+                    setProfileErrors((p) => ({ ...p, email: undefined }));
+                  }
                   setFormState((prev) => ({
                     ...prev,
                     email: event.target.value,
@@ -124,8 +170,12 @@ export default function CustomerProfilePage() {
                 type="tel"
                 leftIcon={Phone}
                 value={formState.phone}
+                error={profileErrors.phone}
                 onChange={(event) => {
                   setSavedMessage('');
+                  if (profileErrors.phone) {
+                    setProfileErrors((p) => ({ ...p, phone: undefined }));
+                  }
                   setFormState((prev) => ({
                     ...prev,
                     phone: event.target.value,
@@ -290,23 +340,31 @@ export default function CustomerProfilePage() {
         description="Save a home, apartment, or office location for faster booking."
         size="sm"
       >
-        <form onSubmit={handleAddAddress} className="space-y-4">
+        <form onSubmit={handleAddAddress} noValidate className="space-y-4">
           <Input
             label="Address Label"
             placeholder="e.g. Home, Parents' House, Office"
             value={newAddress.label}
-            onChange={(event) =>
-              setNewAddress((prev) => ({ ...prev, label: event.target.value }))
-            }
+            error={addressErrors.label}
+            onChange={(event) => {
+              if (addressErrors.label) {
+                setAddressErrors((p) => ({ ...p, label: undefined }));
+              }
+              setNewAddress((prev) => ({ ...prev, label: event.target.value }));
+            }}
             required
           />
           <Input
             label="Street Address"
             placeholder="e.g. 210 Oak Street, Apt 3A"
             value={newAddress.street}
-            onChange={(event) =>
-              setNewAddress((prev) => ({ ...prev, street: event.target.value }))
-            }
+            error={addressErrors.street}
+            onChange={(event) => {
+              if (addressErrors.street) {
+                setAddressErrors((p) => ({ ...p, street: undefined }));
+              }
+              setNewAddress((prev) => ({ ...prev, street: event.target.value }));
+            }}
             required
           />
           <Select

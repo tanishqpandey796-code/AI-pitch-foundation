@@ -4,7 +4,7 @@ export { default as StatusBadge } from './StatusBadge';
 export { default as TableFilters } from './TableFilters';
 export { default as DataTable } from './DataTable';
 export { default as Pagination } from './Pagination';
-export { default as EmptyState } from './EmptyState';
+export { EmptyState } from '@/components/common';
 export { default as ConfirmationModal } from './ConfirmationModal';
 export { default as CustomerDetailsModal } from './CustomerDetailsModal';
 export { default as WorkerDetailsModal } from './WorkerDetailsModal';

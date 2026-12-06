@@ -214,6 +214,7 @@ export default function AdminCategoriesPage() {
         onClose={formModal.close}
         onSave={handleSave}
         initialCategory={editingCategory}
+        existingCategories={categories}
       />
 
       <ConfirmationModal

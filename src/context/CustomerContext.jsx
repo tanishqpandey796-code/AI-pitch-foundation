@@ -101,6 +101,23 @@ export function CustomerProvider({ children }) {
     );
   }, []);
 
+  const submitReview = useCallback((bookingId, { rating, comment }) => {
+    setBookings((prev) =>
+      prev.map((item) =>
+        item.id === bookingId && item.status === 'Completed'
+          ? {
+              ...item,
+              review: {
+                rating: Number(rating),
+                comment: (comment || '').trim(),
+                date: '2026-12-06',
+              },
+            }
+          : item
+      )
+    );
+  }, []);
+
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
   }, []);
@@ -148,6 +165,7 @@ export function CustomerProvider({ children }) {
       createBooking,
       cancelBooking,
       rescheduleBooking,
+      submitReview,
       notifications,
       markAllNotificationsRead,
       markNotificationRead,
@@ -165,6 +183,7 @@ export function CustomerProvider({ children }) {
       createBooking,
       cancelBooking,
       rescheduleBooking,
+      submitReview,
       notifications,
       markAllNotificationsRead,
       markNotificationRead,

@@ -34,10 +34,12 @@ export default function CustomerBookingModal() {
     notes: '',
   });
   const [createdBooking, setCreatedBooking] = useState(null);
+  const [errors, setErrors] = useState({});
 
   useEffect(() => {
     if (!bookingModal.isOpen) return;
     setCreatedBooking(null);
+    setErrors({});
     const matchedWorker = MOCK_WORKERS.find(
       (w) => w.id === bookingModal.workerId
     );
@@ -89,9 +91,30 @@ export default function CustomerBookingModal() {
     });
   };
 
+  const validate = () => {
+    const nextErrors = {};
+    if (!form.serviceTitle.trim()) {
+      nextErrors.serviceTitle = 'Please provide a short service summary.';
+    }
+    if (!form.date) {
+      nextErrors.date = 'Please select a preferred date.';
+    }
+    if (!form.address.trim() || form.address.trim().length < 5) {
+      nextErrors.address = 'Please enter a complete service address.';
+    }
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  };
+
   const handleSubmit = (event) => {
     event.preventDefault();
-    const booking = createBooking(form);
+    if (!validate()) return;
+    const booking = createBooking({
+      ...form,
+      serviceTitle: form.serviceTitle.trim(),
+      address: form.address.trim(),
+      notes: form.notes.trim(),
+    });
     setCreatedBooking(booking);
   };
 
@@ -152,7 +175,7 @@ export default function CustomerBookingModal() {
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Select
               label="Service Category"
@@ -166,7 +189,13 @@ export default function CustomerBookingModal() {
               label="Service Summary"
               name="serviceTitle"
               value={form.serviceTitle}
-              onChange={handleChange}
+              error={errors.serviceTitle}
+              onChange={(event) => {
+                if (errors.serviceTitle) {
+                  setErrors((prev) => ({ ...prev, serviceTitle: undefined }));
+                }
+                handleChange(event);
+              }}
               placeholder="e.g. Outlet & Breaker Check"
               required
             />
@@ -186,7 +215,13 @@ export default function CustomerBookingModal() {
               name="date"
               type="date"
               value={form.date}
-              onChange={handleChange}
+              error={errors.date}
+              onChange={(event) => {
+                if (errors.date) {
+                  setErrors((prev) => ({ ...prev, date: undefined }));
+                }
+                handleChange(event);
+              }}
               required
             />
             <Select
@@ -203,7 +238,13 @@ export default function CustomerBookingModal() {
             label="Service Address"
             name="address"
             value={form.address}
-            onChange={handleChange}
+            error={errors.address}
+            onChange={(event) => {
+              if (errors.address) {
+                setErrors((prev) => ({ ...prev, address: undefined }));
+              }
+              handleChange(event);
+            }}
             placeholder="Street address, apartment or unit"
             required
           />

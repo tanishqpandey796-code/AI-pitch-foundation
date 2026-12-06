@@ -5,11 +5,15 @@ import {
   MapPin,
   CalendarPlus,
   RotateCcw,
+  Eye,
+  Star,
+  CalendarCheck,
 } from 'lucide-react';
 import {
   Badge,
   Button,
   Card,
+  EmptyState,
   Input,
   Modal,
   PageHeader,
@@ -41,7 +45,8 @@ const RESCHEDULE_SLOTS = [
 ];
 
 /**
- * Customer Bookings page with status filtering, rescheduling, cancellation, and re-booking.
+ * Customer Bookings page with status filtering, booking details modal,
+ * rescheduling, cancellation, completed booking review, and re-booking.
  */
 export default function CustomerBookingsPage() {
   const {
@@ -49,13 +54,21 @@ export default function CustomerBookingsPage() {
     openBookingModal,
     cancelBooking,
     rescheduleBooking,
+    submitReview,
   } = useCustomer();
 
   const [activeTab, setActiveTab] = useState('all');
+  const [detailTarget, setDetailTarget] = useState(null);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleSlot, setRescheduleSlot] = useState(RESCHEDULE_SLOTS[0].value);
+  const [rescheduleError, setRescheduleError] = useState('');
   const [cancelTarget, setCancelTarget] = useState(null);
+
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState('');
 
   const filteredBookings = useMemo(() => {
     if (activeTab === 'upcoming') {
@@ -76,11 +89,16 @@ export default function CustomerBookingsPage() {
     setRescheduleTarget(booking);
     setRescheduleDate(booking.date);
     setRescheduleSlot(booking.timeSlot);
+    setRescheduleError('');
   };
 
   const handleConfirmReschedule = (event) => {
     event.preventDefault();
     if (!rescheduleTarget) return;
+    if (!rescheduleDate) {
+      setRescheduleError('Please choose a valid date.');
+      return;
+    }
     rescheduleBooking(rescheduleTarget.id, rescheduleDate, rescheduleSlot);
     setRescheduleTarget(null);
   };
@@ -91,11 +109,32 @@ export default function CustomerBookingsPage() {
     setCancelTarget(null);
   };
 
+  const openReview = (booking) => {
+    setReviewTarget(booking);
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewError('');
+  };
+
+  const handleReviewSubmit = (event) => {
+    event.preventDefault();
+    if (!reviewTarget) return;
+    if (!reviewComment.trim()) {
+      setReviewError('Please add a brief comment about the completed service.');
+      return;
+    }
+    submitReview(reviewTarget.id, {
+      rating: reviewRating,
+      comment: reviewComment.trim(),
+    });
+    setReviewTarget(null);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="My Bookings"
-        description="Manage upcoming visits, reschedule time windows, or re-book completed services."
+        description="Inspect booking details, reschedule time windows, review completed jobs, or book again."
         badge={<Badge variant="primary">{bookings.length} Total</Badge>}
         actions={
           <Button
@@ -135,30 +174,22 @@ export default function CustomerBookingsPage() {
 
       {/* Booking Cards List */}
       {filteredBookings.length === 0 ? (
-        <Card className="py-12 text-center">
-          <p className="text-base font-semibold text-ink">
-            No bookings in this view
-          </p>
-          <p className="mt-1 text-sm text-ink-secondary">
-            Book a verified professional directly whenever you need home or
-            local support.
-          </p>
-          <div className="mt-4 flex justify-center">
-            <Button
-              variant="primary"
-              leftIcon={CalendarPlus}
-              onClick={() => openBookingModal()}
-            >
-              Book a Service
-            </Button>
-          </div>
-        </Card>
+        <EmptyState
+          icon={CalendarCheck}
+          title="No bookings in this view"
+          description="Book a verified professional directly whenever you need home or local support."
+          actionLabel="Book a Service"
+          onAction={() => openBookingModal()}
+        />
       ) : (
         <div className="space-y-4">
           {filteredBookings.map((booking) => {
             const isActionable = ['Confirmed', 'Pending'].includes(
               booking.status
             );
+            const canReview =
+              booking.status === 'Completed' && !booking.review;
+
             return (
               <Card key={booking.id}>
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -209,6 +240,21 @@ export default function CustomerBookingsPage() {
                         Note: {booking.notes}
                       </p>
                     )}
+
+                    {booking.review && (
+                      <div className="rounded-lg border border-success/20 bg-success-light/60 px-3 py-2 text-xs">
+                        <span className="inline-flex items-center gap-1 font-semibold text-ink">
+                          <Star
+                            className="h-3.5 w-3.5 fill-amber-400 text-amber-400"
+                            aria-hidden="true"
+                          />
+                          Your Review ({booking.review.rating}/5):
+                        </span>{' '}
+                        <span className="text-ink-secondary">
+                          {booking.review.comment}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex shrink-0 flex-col items-start gap-3 border-t border-border pt-4 lg:items-end lg:border-t-0 lg:pt-0">
@@ -222,6 +268,15 @@ export default function CustomerBookingsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={Eye}
+                        onClick={() => setDetailTarget(booking)}
+                      >
+                        Details
+                      </Button>
+
                       {isActionable ? (
                         <>
                           <Button
@@ -241,20 +296,32 @@ export default function CustomerBookingsPage() {
                           </Button>
                         </>
                       ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          leftIcon={RotateCcw}
-                          onClick={() =>
-                            openBookingModal({
-                              category: booking.category,
-                              workerId: booking.workerId,
-                              serviceTitle: booking.serviceTitle,
-                            })
-                          }
-                        >
-                          Book Again
-                        </Button>
+                        <>
+                          {canReview && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              leftIcon={Star}
+                              onClick={() => openReview(booking)}
+                            >
+                              Leave Review
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            leftIcon={RotateCcw}
+                            onClick={() =>
+                              openBookingModal({
+                                category: booking.category,
+                                workerId: booking.workerId,
+                                serviceTitle: booking.serviceTitle,
+                              })
+                            }
+                          >
+                            Book Again
+                          </Button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -264,6 +331,95 @@ export default function CustomerBookingsPage() {
           })}
         </div>
       )}
+
+      {/* Booking Details Modal */}
+      <Modal
+        isOpen={Boolean(detailTarget)}
+        onClose={() => setDetailTarget(null)}
+        title={
+          detailTarget
+            ? `${detailTarget.id} — ${detailTarget.serviceTitle}`
+            : 'Booking Details'
+        }
+        description={
+          detailTarget
+            ? `${detailTarget.category} • Assigned to ${detailTarget.workerName}`
+            : ''
+        }
+        size="md"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDetailTarget(null)}>
+              Close
+            </Button>
+            {detailTarget?.status === 'Completed' && !detailTarget?.review && (
+              <Button
+                variant="secondary"
+                leftIcon={Star}
+                onClick={() => {
+                  const target = detailTarget;
+                  setDetailTarget(null);
+                  openReview(target);
+                }}
+              >
+                Leave Review
+              </Button>
+            )}
+          </>
+        }
+      >
+        {detailTarget && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Badge
+                variant={STATUS_BADGE[detailTarget.status] || 'neutral'}
+                dot
+              >
+                {detailTarget.status}
+              </Badge>
+              <span className="text-base font-bold text-ink">
+                Est. ${detailTarget.priceEstimate}
+              </span>
+            </div>
+
+            <div className="grid gap-3 rounded-xl border border-border bg-background p-4 text-xs sm:grid-cols-2">
+              <div>
+                <span className="text-ink-secondary">Professional</span>
+                <p className="mt-0.5 font-semibold text-ink">
+                  {detailTarget.workerName}
+                </p>
+                <p className="text-ink-secondary">
+                  {detailTarget.workerProfession}
+                </p>
+              </div>
+              <div>
+                <span className="text-ink-secondary">Schedule</span>
+                <p className="mt-0.5 font-semibold text-ink">
+                  {detailTarget.date}
+                </p>
+                <p className="text-ink-secondary">{detailTarget.timeSlot}</p>
+              </div>
+              <div className="sm:col-span-2">
+                <span className="text-ink-secondary">Service Address</span>
+                <p className="mt-0.5 font-medium text-ink">
+                  {detailTarget.address} ({detailTarget.location})
+                </p>
+              </div>
+            </div>
+
+            {detailTarget.notes && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                  Job Notes
+                </p>
+                <p className="mt-1 rounded-lg border border-border bg-surface p-3 text-sm text-ink">
+                  {detailTarget.notes}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Reschedule Modal */}
       <Modal
@@ -277,12 +433,16 @@ export default function CustomerBookingsPage() {
         }
         size="sm"
       >
-        <form onSubmit={handleConfirmReschedule} className="space-y-4">
+        <form onSubmit={handleConfirmReschedule} noValidate className="space-y-4">
           <Input
             label="New Preferred Date"
             type="date"
             value={rescheduleDate}
-            onChange={(event) => setRescheduleDate(event.target.value)}
+            error={rescheduleError}
+            onChange={(event) => {
+              setRescheduleDate(event.target.value);
+              if (rescheduleError) setRescheduleError('');
+            }}
             required
           />
           <Select
@@ -301,6 +461,86 @@ export default function CustomerBookingsPage() {
             </Button>
             <Button type="submit" variant="primary">
               Confirm New Slot
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Leave Review Modal (for Completed bookings) */}
+      <Modal
+        isOpen={Boolean(reviewTarget)}
+        onClose={() => setReviewTarget(null)}
+        title="Review Completed Service"
+        description={
+          reviewTarget
+            ? `${reviewTarget.serviceTitle} with ${reviewTarget.workerName}`
+            : ''
+        }
+        size="sm"
+      >
+        <form onSubmit={handleReviewSubmit} noValidate className="space-y-4">
+          <div>
+            <span className="block text-sm font-medium text-ink">
+              Rating (1 to 5 Stars)
+            </span>
+            <div className="mt-2 flex items-center gap-2">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setReviewRating(star)}
+                  aria-label={`Rate ${star} out of 5`}
+                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-border bg-background hover:border-primary/40"
+                >
+                  <Star
+                    className={cn(
+                      'h-5 w-5',
+                      star <= reviewRating
+                        ? 'fill-amber-400 text-amber-400'
+                        : 'text-ink-secondary/40'
+                    )}
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+              <span className="ml-1 text-sm font-semibold text-ink">
+                {reviewRating}/5
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="review-comment"
+              className="text-sm font-medium text-ink"
+            >
+              Your Feedback
+              <span className="ml-1 text-error" aria-hidden="true">
+                *
+              </span>
+            </label>
+            <textarea
+              id="review-comment"
+              rows={3}
+              value={reviewComment}
+              onChange={(event) => {
+                setReviewComment(event.target.value);
+                if (reviewError) setReviewError('');
+              }}
+              placeholder="Share how the service went (punctuality, quality, communication)..."
+              className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            />
+            {reviewError && (
+              <p className="text-xs text-error">{reviewError}</p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-2">
+            <Button variant="outline" onClick={() => setReviewTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary">
+              Submit Review
             </Button>
           </div>
         </form>

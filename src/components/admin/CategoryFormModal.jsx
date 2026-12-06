@@ -15,6 +15,7 @@ export default function CategoryFormModal({
   onClose,
   onSave,
   initialCategory = null,
+  existingCategories = [],
 }) {
   const isEditing = Boolean(initialCategory);
 
@@ -50,7 +51,19 @@ export default function CategoryFormModal({
 
   const validate = () => {
     const next = {};
-    if (!form.name.trim()) next.name = 'Category name is required.';
+    const trimmedName = form.name.trim();
+    if (!trimmedName) {
+      next.name = 'Category name is required.';
+    } else {
+      const duplicate = existingCategories.some(
+        (cat) =>
+          cat.name.toLowerCase() === trimmedName.toLowerCase() &&
+          cat.id !== initialCategory?.id
+      );
+      if (duplicate) {
+        next.name = 'A category with this name already exists.';
+      }
+    }
     if (!form.description.trim()) {
       next.description = 'Description is required.';
     }
