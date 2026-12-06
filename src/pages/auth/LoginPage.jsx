@@ -18,10 +18,17 @@ export default function LoginPage() {
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const resolvePostLoginPath = (role) => {
+    const requestedPath = location.state?.from?.pathname;
+    if (requestedPath && requestedPath.startsWith(`/${role}/`)) {
+      return requestedPath;
+    }
+    return getRoleHomePath(role);
+  };
+
   useEffect(() => {
     if (isAuthenticated && user) {
-      const target = location.state?.from?.pathname || getRoleHomePath(user.role);
-      navigate(target, { replace: true });
+      navigate(resolvePostLoginPath(user.role), { replace: true });
     }
   }, [isAuthenticated, user, navigate, location.state]);
 
@@ -60,9 +67,7 @@ export default function LoginPage() {
         email: formState.email.trim(),
         password: formState.password,
       });
-      const redirectTo =
-        location.state?.from?.pathname || getRoleHomePath(loggedInUser.role);
-      navigate(redirectTo, { replace: true });
+      navigate(resolvePostLoginPath(loggedInUser.role), { replace: true });
     } catch (error) {
       setServerError(getApiErrorMessage(error, 'Sign in failed.'));
     } finally {

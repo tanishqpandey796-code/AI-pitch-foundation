@@ -38,12 +38,12 @@ export default function CustomerWorkersPage() {
       try {
         const params = {
           limit: 50,
-          sort: sortBy,
+          sortBy,
         };
-        if (searchQuery.trim()) params.q = searchQuery.trim();
+        if (searchQuery.trim()) params.search = searchQuery.trim();
         if (selectedCategory !== 'all') params.category = selectedCategory;
         if (selectedArea && selectedArea !== 'All Areas') params.location = selectedArea;
-        if (availableOnly) params.availableOnly = true;
+        if (availableOnly) params.available = true;
 
         const { items } = await searchWorkers(params);
         if (active) setWorkers(items);

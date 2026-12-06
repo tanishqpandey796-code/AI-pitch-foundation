@@ -7,8 +7,10 @@
   "main": "src/server.js",
   "scripts": {
     "dev": "nodemon src/server.js",
+    "dev:local": "node src/scripts/startLocalEnvironment.js",
     "start": "node src/server.js",
     "test": "node --test tests/*.test.js",
+    "test:browser": "node tests/e2e/browserSuite.mjs",
     "seed:categories": "node src/scripts/seedCategories.js",
     "create:admin": "node src/scripts/createAdmin.js"
   },
@@ -28,6 +30,7 @@
   "devDependencies": {
     "mongodb-memory-server": "^11.4.0",
     "nodemon": "^3.1.9",
+    "playwright": "^1.65.2",
     "supertest": "^7.0.0"
   }
 }

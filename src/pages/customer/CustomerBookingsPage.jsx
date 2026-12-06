@@ -111,8 +111,7 @@ export default function CustomerBookingsPage() {
     setFeedbackMessage('');
     setSubmittingId(reviewTarget._id);
     try {
-      await submitReview({
-        bookingId: reviewTarget._id,
+      await submitReview(reviewTarget._id, {
         rating: reviewRating,
         comment: reviewComment.trim(),
       });

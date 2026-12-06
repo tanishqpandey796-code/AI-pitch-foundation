@@ -16,12 +16,23 @@ export async function login(credentials) {
   return data.data;
 }
 
+let pendingSessionRestore = null;
+
 export async function refreshSession() {
-  const { data } = await apiClient.post('/auth/refresh', {});
-  if (data?.data?.accessToken) {
-    setAccessToken(data.data.accessToken);
+  if (!pendingSessionRestore) {
+    pendingSessionRestore = apiClient
+      .post('/auth/refresh', {})
+      .then(({ data }) => {
+        if (data?.data?.accessToken) {
+          setAccessToken(data.data.accessToken);
+        }
+        return data.data;
+      })
+      .finally(() => {
+        pendingSessionRestore = null;
+      });
   }
-  return data.data;
+  return pendingSessionRestore;
 }
 
 export async function logout() {
