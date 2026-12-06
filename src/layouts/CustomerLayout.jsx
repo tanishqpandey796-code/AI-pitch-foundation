@@ -8,30 +8,43 @@ import {
   Home,
 } from 'lucide-react';
 import { Sidebar, TopNav, ResponsiveNav } from '@/components/common';
+import {
+  LocationSelector,
+  NotificationMenu,
+  CustomerProfileMenu,
+  MobileBottomNav,
+  CustomerBookingModal,
+} from '@/components/customer';
+import { CustomerProvider } from '@/context/CustomerContext';
 import { useDisclosure } from '@/hooks/useDisclosure';
 
 const CUSTOMER_NAV_ITEMS = [
   { to: '/customer/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/customer/services', label: 'Services', icon: Wrench },
-  { to: '/customer/workers', label: 'Professionals', icon: Users },
-  { to: '/customer/bookings', label: 'Bookings', icon: CalendarCheck },
-  { to: '/customer/profile', label: 'Profile', icon: UserCircle },
+  { to: '/customer/services', label: 'Browse Services', icon: Wrench },
+  { to: '/customer/workers', label: 'Find Workers', icon: Users },
+  { to: '/customer/bookings', label: 'My Bookings', icon: CalendarCheck },
+  { to: '/customer/profile', label: 'My Profile', icon: UserCircle },
 ];
 
-/**
- * Dedicated application layout for the Customer portal.
- */
-export default function CustomerLayout() {
+function CustomerLayoutShell() {
   const mobileMenu = useDisclosure(false);
 
   const sidebarFooter = (
     <Link
       to="/"
-      className="flex min-h-[40px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-background hover:text-ink"
+      className="flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-background hover:text-ink"
     >
       <Home className="h-4 w-4" aria-hidden="true" />
       <span>Back to Public Home</span>
     </Link>
+  );
+
+  const headerActions = (
+    <div className="flex items-center gap-2 sm:gap-2.5">
+      <LocationSelector compact className="hidden sm:inline-flex" />
+      <NotificationMenu />
+      <CustomerProfileMenu />
+    </div>
   );
 
   return (
@@ -57,13 +70,34 @@ export default function CustomerLayout() {
           portalLabel="Customer Portal"
           badgeVariant="primary"
           currentPortal="customer"
+          showPortalSwitcher={false}
           onOpenMobileMenu={mobileMenu.open}
+          actions={headerActions}
         />
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        {/* Compact mobile location bar directly beneath header on < sm screens */}
+        <div className="border-b border-border bg-surface px-4 py-2.5 sm:hidden">
+          <LocationSelector />
+        </div>
+
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-8">
           <Outlet />
         </main>
       </div>
+
+      <MobileBottomNav />
+      <CustomerBookingModal />
     </div>
+  );
+}
+
+/**
+ * Dedicated application layout for the Customer portal.
+ */
+export default function CustomerLayout() {
+  return (
+    <CustomerProvider>
+      <CustomerLayoutShell />
+    </CustomerProvider>
   );
 }

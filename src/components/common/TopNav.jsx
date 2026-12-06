@@ -12,6 +12,7 @@ export default function TopNav({
   badgeVariant = 'primary',
   currentPortal,
   onOpenMobileMenu,
+  showPortalSwitcher = true,
   actions,
   className,
 }) {
@@ -42,33 +43,35 @@ export default function TopNav({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        <nav
-          aria-label="Portal switcher"
-          className="hidden md:flex items-center gap-1 rounded-lg border border-border bg-background p-1"
-        >
-          <ArrowLeftRight
-            className="mx-1.5 h-3.5 w-3.5 text-ink-secondary"
-            aria-hidden="true"
-          />
-          {PORTAL_LINKS.map((portal) => {
-            const isCurrent = currentPortal === portal.key;
-            return (
-              <Link
-                key={portal.to}
-                to={portal.to}
-                className={cn(
-                  'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                  isCurrent
-                    ? 'bg-surface text-primary shadow-sm'
-                    : 'text-ink-secondary hover:text-ink'
-                )}
-              >
-                {portal.label}
-              </Link>
-            );
-          })}
-        </nav>
+      <div className="flex items-center gap-2 sm:gap-3">
+        {showPortalSwitcher && (
+          <nav
+            aria-label="Portal switcher"
+            className="hidden md:flex items-center gap-1 rounded-lg border border-border bg-background p-1"
+          >
+            <ArrowLeftRight
+              className="mx-1.5 h-3.5 w-3.5 text-ink-secondary"
+              aria-hidden="true"
+            />
+            {PORTAL_LINKS.map((portal) => {
+              const isCurrent = currentPortal === portal.key;
+              return (
+                <Link
+                  key={portal.to}
+                  to={portal.to}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    isCurrent
+                      ? 'bg-surface text-primary shadow-sm'
+                      : 'text-ink-secondary hover:text-ink'
+                  )}
+                >
+                  {portal.label}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
 
         {actions}
       </div>
