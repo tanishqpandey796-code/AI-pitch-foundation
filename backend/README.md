@@ -2,7 +2,7 @@
 
 Production-oriented Node.js (ESM) + Express + MongoDB backend inside `/backend` for the Direct Services Platform.
 
-> **Frontend Integration Note**: Frontend integration will be implemented in **TASK 06**. The React frontend remains unchanged in this task.
+> **Full-Stack Integration**: Connected with Customer, Worker, and Admin React frontends in **TASK 06**.
 
 ## Folder Structure
 
@@ -51,6 +51,35 @@ Node.js (ESM), Express.js, Mongoose, MongoDB, JSON Web Tokens (`jsonwebtoken`), 
    npm run create:admin
    ```
 
+## MongoDB Atlas Setup Guide (Recommended for Environments Without Local MongoDB)
+
+If local `mongod` or Docker is not installed on your machine, connect to a persistent **MongoDB Atlas** cluster:
+
+1. **Create a Free Cluster**:
+   - Sign in to [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) and create an `M0` Free cluster.
+2. **Create a Database User**:
+   - Navigate to **Security -> Database Access -> Add New Database User**.
+   - Use Password authentication (e.g., username `directpro_app` and a strong generated password; URL-encode special characters in passwords).
+   - Grant **Read and write to any database** (`readWriteAnyDatabase`) or scope to the `direct_services` database.
+3. **Configure Network Access**:
+   - Navigate to **Security -> Network Access -> Add IP Address**.
+   - Click **Add Current IP Address** (or `0.0.0.0/0` temporarily for dynamic dev IPs).
+4. **Copy the Connection URI**:
+   - Go to **Database -> Connect -> Drivers (Node.js)** and copy the SRV URI, specifying `/direct_services` as the database name:
+     ```env
+     MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-host>/direct_services?retryWrites=true&w=majority&appName=<AppName>
+     ```
+5. **Update `backend/.env` and Provision Initial Data**:
+   ```bash
+   cd backend
+   npm run seed:categories
+   npm run create:admin
+   npm run dev
+   ```
+6. **Verify Health & Persistence**:
+   - Confirm `GET http://localhost:5000/api/v1/health` returns `"database": "connected"`.
+   - Start the React frontend (`npm run dev` at project root) and verify registration, login, bookings, and restarts.
+
 ## Authentication Flow & Role Permissions
 
 - **Public**: `POST /api/v1/auth/register` (`customer` or `worker` only; `admin` blocked), `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh` (reads HttpOnly `refreshToken` cookie or body fallback and rotates token), `GET /api/v1/workers`, `GET /api/v1/workers/:id`, `GET /api/v1/workers/:id/reviews`, `GET /api/v1/categories`, `GET /api/v1/categories/:id`, `GET /api/v1/health`.
@@ -79,4 +108,3 @@ npm run create:admin
 
 - Payment records track `CASH` and `UPI` metadata only; no real payment gateway (e.g., Razorpay) is integrated.
 - No SMS OTP or push notification providers are connected.
-- Frontend integration is scheduled for TASK 06.
