@@ -2,7 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import mongoose from 'mongoose';
 
 import { env } from './config/env.js';
 import { sanitizeRequest } from './middleware/validateMiddleware.js';
@@ -36,7 +38,8 @@ app.use(
   })
 );
 
-// Body parsing & NoSQL injection sanitization
+// Body & cookie parsing & NoSQL injection sanitization
+app.use(cookieParser());
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(sanitizeRequest);
@@ -62,17 +65,22 @@ const apiLimiter = rateLimit({
 
 app.use('/api/v1', apiLimiter);
 
-// Health endpoint
+// Health endpoint reporting live server, database connection state, and timestamp
 app.get('/api/v1/health', (_req, res) => {
-  res
-    .status(200)
-    .json(
-      new ApiResponse(
-        200,
-        { status: 'ok', version: 'v1', environment: env.nodeEnv },
-        'Direct Services Platform API is healthy'
-      )
-    );
+  const dbReady = mongoose.connection.readyState === 1;
+  res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        status: 'ok',
+        version: 'v1',
+        database: dbReady ? 'connected' : 'disconnected',
+        environment: env.nodeEnv,
+        timestamp: new Date().toISOString(),
+      },
+      'Direct Services Platform API is healthy'
+    )
+  );
 });
 
 // Versioned API routes

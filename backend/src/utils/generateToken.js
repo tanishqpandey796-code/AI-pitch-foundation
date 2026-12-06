@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { ApiError } from './ApiError.js';
@@ -29,6 +30,7 @@ export function generateRefreshToken(user) {
     {
       sub: String(user._id),
       type: 'refresh',
+      jti: crypto.randomUUID(),
     },
     env.jwtRefreshSecret,
     { expiresIn: env.jwtRefreshExpiresIn }

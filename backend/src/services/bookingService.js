@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { Booking } from '../models/Booking.js';
+import { BookingSlotReservation } from '../models/BookingSlotReservation.js';
 import { Category } from '../models/Category.js';
 import { WorkerProfile } from '../models/WorkerProfile.js';
 import { Address } from '../models/Address.js';
@@ -216,45 +217,102 @@ export async function acceptWorkerBooking(bookingId, workerUser) {
 
   assertValidBookingTransition(existing.status, BOOKING_STATUS.ACCEPTED);
 
-  const overlap = await Booking.findOne({
-    _id: { $ne: existing._id },
-    worker: workerUser._id,
-    scheduledDate: existing.scheduledDate,
-    timeSlot: existing.timeSlot,
-    status: { $in: ACTIVE_BOOKING_STATUSES },
-  });
+  let reservationCreated = false;
+  try {
+    await BookingSlotReservation.create({
+      worker: workerUser._id,
+      booking: existing._id,
+      scheduledDate: existing.scheduledDate,
+      timeSlot: existing.timeSlot,
+    });
+    reservationCreated = true;
+  } catch (err) {
+    if (err.code === 11000) {
+      throw new ApiError(
+        409,
+        'Cannot accept because you already have an accepted/confirmed booking in this time slot'
+      );
+    }
+    throw err;
+  }
 
-  if (overlap) {
+  let updated;
+  try {
+    updated = await Booking.findOneAndUpdate(
+      {
+        _id: bookingId,
+        worker: workerUser._id,
+        status: BOOKING_STATUS.PENDING,
+      },
+      {
+        $set: { status: BOOKING_STATUS.ACCEPTED },
+        $push: {
+          statusHistory: {
+            status: BOOKING_STATUS.ACCEPTED,
+            changedBy: workerUser._id,
+            role: workerUser.role,
+            reason: 'Worker accepted booking request',
+          },
+        },
+      },
+      { new: true }
+    );
+  } catch (err) {
+    if (reservationCreated) {
+      await BookingSlotReservation.deleteOne({ booking: existing._id });
+    }
+    throw err;
+  }
+
+  if (!updated) {
+    if (reservationCreated) {
+      await BookingSlotReservation.deleteOne({ booking: existing._id });
+    }
     throw new ApiError(
       409,
-      'Cannot accept because you already have another active booking in this slot'
+      'Booking status changed concurrently; refresh and try again'
     );
   }
+
+  await Notification.create({
+    user: updated.customer,
+    title: `Booking Accepted (${updated.bookingCode})`,
+    message: `${workerUser.name} accepted ${updated.serviceTitle}. Please confirm to lock your appointment.`,
+    type: 'booking',
+    relatedBooking: updated._id,
+  });
+
+  return updated;
+}
+
+export async function confirmBookingByCustomer(bookingId, customerUser) {
+  const existing = await Booking.findById(bookingId);
+  if (!existing) {
+    throw new ApiError(404, 'Booking not found');
+  }
+  if (String(existing.customer) !== String(customerUser._id)) {
+    throw new ApiError(
+      403,
+      'Only the booking customer can confirm an accepted booking'
+    );
+  }
+
+  assertValidBookingTransition(existing.status, BOOKING_STATUS.CONFIRMED);
 
   const updated = await Booking.findOneAndUpdate(
     {
       _id: bookingId,
-      worker: workerUser._id,
-      status: BOOKING_STATUS.PENDING,
+      customer: customerUser._id,
+      status: BOOKING_STATUS.ACCEPTED,
     },
     {
       $set: { status: BOOKING_STATUS.CONFIRMED },
       $push: {
         statusHistory: {
-          $each: [
-            {
-              status: BOOKING_STATUS.ACCEPTED,
-              changedBy: workerUser._id,
-              role: workerUser.role,
-              reason: 'Worker accepted booking request',
-            },
-            {
-              status: BOOKING_STATUS.CONFIRMED,
-              changedBy: workerUser._id,
-              role: workerUser.role,
-              reason: 'Booking confirmed for scheduled slot',
-            },
-          ],
+          status: BOOKING_STATUS.CONFIRMED,
+          changedBy: customerUser._id,
+          role: customerUser.role,
+          reason: 'Customer confirmed accepted booking',
         },
       },
     },
@@ -264,14 +322,14 @@ export async function acceptWorkerBooking(bookingId, workerUser) {
   if (!updated) {
     throw new ApiError(
       409,
-      'Booking status changed concurrently; refresh and try again'
+      'Booking must be in ACCEPTED state before confirming'
     );
   }
 
   await Notification.create({
-    user: updated.customer,
+    user: updated.worker,
     title: `Booking Confirmed (${updated.bookingCode})`,
-    message: `${workerUser.name} accepted and confirmed ${updated.serviceTitle}.`,
+    message: `${customerUser.name} confirmed ${updated.serviceTitle} on ${updated.scheduledDate}.`,
     type: 'booking',
     relatedBooking: updated._id,
   });
@@ -316,6 +374,8 @@ export async function rejectWorkerBooking(bookingId, workerUser, reason) {
   if (!updated) {
     throw new ApiError(409, 'Booking could not be rejected in its current state');
   }
+
+  await BookingSlotReservation.deleteOne({ booking: updated._id });
 
   await Payment.findOneAndUpdate(
     { booking: updated._id },
@@ -499,6 +559,8 @@ export async function cancelBookingByActor(bookingId, actorUser, reason) {
   if (!updated) {
     throw new ApiError(409, 'Booking cannot be cancelled in its current state');
   }
+
+  await BookingSlotReservation.deleteOne({ booking: updated._id });
 
   await Payment.findOneAndUpdate(
     { booking: updated._id },

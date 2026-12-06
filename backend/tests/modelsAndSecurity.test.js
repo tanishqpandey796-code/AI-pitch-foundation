@@ -103,7 +103,15 @@ describe('Mongoose Models, Indexes & Security Helpers', () => {
 
   it('throws clear error when required database environment variable is missing', () => {
     assert.throws(
-      () => validateRequiredEnv({ requireDatabase: true }),
+      () =>
+        validateRequiredEnv({
+          requireDatabase: true,
+          config: {
+            mongoUri: '',
+            jwtAccessSecret: 'a',
+            jwtRefreshSecret: 'b',
+          },
+        }),
       /Missing required environment variable\(s\): MONGODB_URI/
     );
   });

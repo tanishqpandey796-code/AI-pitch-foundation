@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { User } from '../models/User.js';
 import { WorkerProfile } from '../models/WorkerProfile.js';
@@ -13,10 +14,14 @@ import {
   verifyRefreshToken,
 } from '../utils/generateToken.js';
 
+function digestToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 async function issueAuthSession(user) {
   const accessToken = generateAccessToken(user);
   const refreshToken = generateRefreshToken(user);
-  const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
+  const refreshTokenHash = await bcrypt.hash(digestToken(refreshToken), 10);
 
   await User.findByIdAndUpdate(user._id, { refreshTokenHash });
 
@@ -107,7 +112,10 @@ export async function refreshUserToken(refreshToken) {
     throw new ApiError(401, 'Refresh session is no longer active');
   }
 
-  const matches = await bcrypt.compare(refreshToken, user.refreshTokenHash);
+  const matches = await bcrypt.compare(
+    digestToken(refreshToken),
+    user.refreshTokenHash
+  );
   if (!matches) {
     throw new ApiError(401, 'Refresh token mismatch');
   }

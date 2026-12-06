@@ -4,6 +4,7 @@ import {
   acceptWorkerBooking,
   cancelBookingByActor,
   completeWorkerBooking,
+  confirmBookingByCustomer,
   createBookingRequest,
   getBookingByIdForActor,
   listUserBookings,
@@ -42,7 +43,14 @@ export const acceptBooking = asyncHandler(async (req, res) => {
   const booking = await acceptWorkerBooking(req.params.id, req.user);
   res
     .status(200)
-    .json(new ApiResponse(200, booking, 'Booking accepted and confirmed'));
+    .json(new ApiResponse(200, booking, 'Booking accepted'));
+});
+
+export const confirmBooking = asyncHandler(async (req, res) => {
+  const booking = await confirmBookingByCustomer(req.params.id, req.user);
+  res
+    .status(200)
+    .json(new ApiResponse(200, booking, 'Booking confirmed'));
 });
 
 export const rejectBooking = asyncHandler(async (req, res) => {

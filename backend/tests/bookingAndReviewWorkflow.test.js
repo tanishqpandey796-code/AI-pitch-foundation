@@ -9,6 +9,7 @@ import { User } from '../src/models/User.js';
 import { WorkerProfile } from '../src/models/WorkerProfile.js';
 import { Category } from '../src/models/Category.js';
 import { Booking } from '../src/models/Booking.js';
+import { BookingSlotReservation } from '../src/models/BookingSlotReservation.js';
 import { Payment } from '../src/models/Payment.js';
 import { Notification } from '../src/models/Notification.js';
 import { Review } from '../src/models/Review.js';
@@ -126,7 +127,7 @@ describe('Booking Lifecycle, Overlap Prevention & Review Validation', () => {
     assert.equal(overlapRes.status, 409);
   });
 
-  it('Worker accepts and rejects pending bookings with proper rules', async () => {
+  it('Worker accepts and rejects pending bookings, and Customer confirms accepted booking', async () => {
     const workerUser = new User({
       _id: new mongoose.Types.ObjectId(),
       name: 'Marcus Vance',
@@ -136,42 +137,86 @@ describe('Booking Lifecycle, Overlap Prevention & Review Validation', () => {
       role: 'worker',
       accountStatus: 'active',
     });
+    const customerUser = new User({
+      _id: new mongoose.Types.ObjectId(),
+      name: 'Jordan Taylor',
+      email: 'jordan@example.com',
+      phone: '+15551112222',
+      passwordHash: 'hash',
+      role: 'customer',
+      accountStatus: 'active',
+    });
     const bookingId = new mongoose.Types.ObjectId();
-    const customerId = new mongoose.Types.ObjectId();
-    const token = generateAccessToken(workerUser);
+    const workerToken = generateAccessToken(workerUser);
+    const customerToken = generateAccessToken(customerUser);
 
-    stubMethod(User, 'findById', async () => workerUser);
+    stubMethod(User, 'findById', async (id) =>
+      String(id) === String(workerUser._id) ? workerUser : customerUser
+    );
     stubMethod(Booking, 'findById', async () => ({
       _id: bookingId,
       worker: workerUser._id,
-      customer: customerId,
+      customer: customerUser._id,
       scheduledDate: '2026-12-15',
       timeSlot: '10:00 AM - 12:00 PM',
       status: BOOKING_STATUS.PENDING,
     }));
-    stubMethod(Booking, 'findOne', async () => null);
+    stubMethod(BookingSlotReservation, 'create', async (doc) => doc);
+    stubMethod(BookingSlotReservation, 'deleteOne', async () => ({ deletedCount: 1 }));
     stubMethod(Booking, 'findOneAndUpdate', async () => ({
       _id: bookingId,
       bookingCode: 'BK-123456',
-      customer: customerId,
+      customer: customerUser._id,
+      worker: workerUser._id,
       serviceTitle: 'Panel Inspection',
-      status: BOOKING_STATUS.CONFIRMED,
+      status: BOOKING_STATUS.ACCEPTED,
     }));
     stubMethod(Notification, 'create', async (doc) => doc);
 
     const acceptRes = await request(app)
       .patch(`/api/v1/worker/bookings/${bookingId}/accept`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${workerToken}`);
     assert.equal(acceptRes.status, 200);
-    assert.equal(acceptRes.body.data.status, 'CONFIRMED');
+    assert.equal(acceptRes.body.data.status, 'ACCEPTED');
+
+    // Customer confirms accepted booking -> CONFIRMED
+    stubMethod(Booking, 'findById', async () => ({
+      _id: bookingId,
+      worker: workerUser._id,
+      customer: customerUser._id,
+      scheduledDate: '2026-12-15',
+      timeSlot: '10:00 AM - 12:00 PM',
+      status: BOOKING_STATUS.ACCEPTED,
+    }));
+    stubMethod(Booking, 'findOneAndUpdate', async () => ({
+      _id: bookingId,
+      bookingCode: 'BK-123456',
+      customer: customerUser._id,
+      worker: workerUser._id,
+      serviceTitle: 'Panel Inspection',
+      scheduledDate: '2026-12-15',
+      status: BOOKING_STATUS.CONFIRMED,
+    }));
+
+    const confirmRes = await request(app)
+      .patch(`/api/v1/bookings/${bookingId}/confirm`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    assert.equal(confirmRes.status, 200);
+    assert.equal(confirmRes.body.data.status, 'CONFIRMED');
 
     // Reject without reason fails 400
     const missingReasonRes = await request(app)
       .patch(`/api/v1/worker/bookings/${bookingId}/reject`)
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${workerToken}`)
       .send({});
     assert.equal(missingReasonRes.status, 400);
 
+    stubMethod(Booking, 'findById', async () => ({
+      _id: bookingId,
+      worker: workerUser._id,
+      customer: customerUser._id,
+      status: BOOKING_STATUS.PENDING,
+    }));
     stubMethod(Booking, 'findOneAndUpdate', async () => ({
       _id: bookingId,
       status: BOOKING_STATUS.REJECTED,
@@ -181,7 +226,7 @@ describe('Booking Lifecycle, Overlap Prevention & Review Validation', () => {
 
     const rejectRes = await request(app)
       .patch(`/api/v1/worker/bookings/${bookingId}/reject`)
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${workerToken}`)
       .send({ reason: 'Fully booked' });
     assert.equal(rejectRes.status, 200);
     assert.equal(rejectRes.body.data.status, 'REJECTED');

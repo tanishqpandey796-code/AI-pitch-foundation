@@ -4,6 +4,7 @@ import {
   acceptBooking,
   cancelBooking,
   completeBooking,
+  confirmBooking,
   createBooking,
   getBookingById,
   listBookings,
@@ -39,6 +40,12 @@ bookingRouter.get(
   listBookings
 );
 bookingRouter.get('/:id', validate(idParamSchema, 'params'), getBookingById);
+bookingRouter.patch(
+  '/:id/confirm',
+  authorizeRoles(USER_ROLES.CUSTOMER),
+  validate(idParamSchema, 'params'),
+  confirmBooking
+);
 bookingRouter.patch(
   '/:id/cancel',
   validate(idParamSchema, 'params'),
