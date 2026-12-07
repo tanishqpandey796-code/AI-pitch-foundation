@@ -19,6 +19,7 @@ import {
   updateCategory,
   updateCategoryStatus,
 } from '../controllers/categoryController.js';
+import { getAdminPayments } from '../controllers/paymentController.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { authorizeRoles } from '../middleware/roleMiddleware.js';
 import { validate } from '../middleware/validateMiddleware.js';
@@ -46,6 +47,7 @@ router.get('/dashboard', getDashboardStats);
 router.get('/customers', listCustomers);
 router.get('/workers', listWorkers);
 router.get('/bookings', listAdminBookings);
+router.get('/payments', getAdminPayments);
 router.get('/reports', listReports);
 
 // Customer management

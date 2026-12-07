@@ -26,6 +26,7 @@ import {
   updateAdminReportStatus,
   updateCustomerStatus,
 } from '../services/adminService';
+import { confirmCashCollected } from '../services/paymentService';
 
 const AdminContext = createContext(null);
 
@@ -225,6 +226,22 @@ export function AdminProvider({ children }) {
     [loadAdminData, showFeedback]
   );
 
+  const confirmCashCollection = useCallback(
+    async (paymentId) => {
+      try {
+        const updated = await confirmCashCollected(paymentId);
+        await loadAdminData();
+        showFeedback('success', 'Cash payment marked as collected.');
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to confirm cash payment.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadAdminData, showFeedback]
+  );
+
   const stats = useMemo(() => {
     const completedRevenue = bookings
       .filter((b) => b.status === 'COMPLETED')
@@ -278,6 +295,7 @@ export function AdminProvider({ children }) {
       editCategory,
       toggleCategoryStatus,
       updateReportStatus,
+      confirmCashCollection,
     }),
     [
       stats,
@@ -299,6 +317,7 @@ export function AdminProvider({ children }) {
       editCategory,
       toggleCategoryStatus,
       updateReportStatus,
+      confirmCashCollection,
     ]
   );
 

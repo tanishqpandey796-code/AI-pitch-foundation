@@ -22,6 +22,8 @@ import reviewRoutes from './routes/reviewRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
+import paymentRoutes from './routes/paymentRoutes.js';
+import webhookRoutes from './routes/webhookRoutes.js';
 
 const app = express();
 
@@ -42,6 +44,14 @@ app.use(
 
 // Body & cookie parsing & NoSQL injection sanitization
 app.use(cookieParser());
+
+// Raw unmodified JSON body required for Razorpay webhook HMAC SHA256 verification
+app.use(
+  '/api/v1/webhooks',
+  express.raw({ type: 'application/json', limit: '1mb' }),
+  webhookRoutes
+);
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(sanitizeRequest);
@@ -97,6 +107,7 @@ app.use('/api/v1/reviews', reviewRoutes);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/chat', chatRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
+app.use('/api/v1/payments', paymentRoutes);
 
 // 404 & Central Error Handling
 app.use(notFoundHandler);

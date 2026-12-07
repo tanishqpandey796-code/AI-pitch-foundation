@@ -4,6 +4,7 @@ import {
   Users,
   ShieldCheck,
   ClipboardList,
+  CreditCard,
   Layers,
   BarChart3,
   Home,
@@ -28,6 +29,7 @@ const ADMIN_NAV_ITEMS = [
   { to: '/admin/customers', label: 'Customers', icon: Users },
   { to: '/admin/workers', label: 'Workers', icon: ShieldCheck },
   { to: '/admin/bookings', label: 'Bookings', icon: ClipboardList },
+  { to: '/admin/payments', label: 'Payments', icon: CreditCard },
   { to: '/admin/categories', label: 'Categories', icon: Layers },
   { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
 ];

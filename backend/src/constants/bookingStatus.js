@@ -47,10 +47,21 @@ export const ALLOWED_BOOKING_TRANSITIONS = Object.freeze({
 export const PAYMENT_METHODS = Object.freeze({
   CASH: 'CASH',
   UPI: 'UPI',
+  RAZORPAY: 'RAZORPAY',
+});
+
+export const PAYMENT_PROVIDERS = Object.freeze({
+  MANUAL: 'manual',
+  RAZORPAY: 'razorpay',
 });
 
 export const PAYMENT_STATUS = Object.freeze({
   PENDING: 'PENDING',
+  CREATED: 'CREATED',
+  AUTHORIZED: 'AUTHORIZED',
+  CAPTURED: 'CAPTURED',
+  FAILED: 'FAILED',
+  REFUNDED: 'REFUNDED',
   RECORDED: 'RECORDED',
   CANCELLED: 'CANCELLED',
 });

@@ -18,8 +18,41 @@ export const BOOKING_STATUS_BADGE_VARIANT = {
   CANCELLED: 'error',
 };
 
+export const PAYMENT_STATUS_LABEL = {
+  PENDING: 'Pending Payment',
+  CREATED: 'Order Created',
+  AUTHORIZED: 'Authorized (Pending Capture)',
+  CAPTURED: 'Paid (Captured)',
+  FAILED: 'Payment Failed',
+  REFUNDED: 'Refunded',
+  RECORDED: 'Paid (Cash)',
+  CANCELLED: 'Cancelled',
+};
+
+export const PAYMENT_STATUS_BADGE_VARIANT = {
+  PENDING: 'primary',
+  CREATED: 'primary',
+  AUTHORIZED: 'secondary',
+  CAPTURED: 'success',
+  FAILED: 'error',
+  REFUNDED: 'neutral',
+  RECORDED: 'success',
+  CANCELLED: 'neutral',
+};
+
 export function formatBookingStatus(status) {
   return BOOKING_STATUS_LABEL[status] || status || 'Unknown';
+}
+
+export function formatPaymentStatus(status) {
+  return PAYMENT_STATUS_LABEL[status] || status || 'Pending Payment';
+}
+
+export function formatPaymentMethod(method) {
+  if (method === 'RAZORPAY') return 'Online (Razorpay)';
+  if (method === 'UPI') return 'UPI';
+  if (method === 'CASH') return 'Cash';
+  return method || 'Cash';
 }
 
 export function formatAccountStatus(status) {

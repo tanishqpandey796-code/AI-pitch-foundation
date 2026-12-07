@@ -14,8 +14,10 @@ import {
   ACTIVE_BOOKING_STATUSES,
   ALLOWED_BOOKING_TRANSITIONS,
   BOOKING_STATUS,
+  PAYMENT_PROVIDERS,
   PAYMENT_STATUS,
 } from '../constants/bookingStatus.js';
+import { attachPaymentsToBookings } from './paymentService.js';
 import {
   ACCOUNT_STATUSES,
   USER_ROLES,
@@ -121,7 +123,10 @@ export async function createBookingRequest(customerUser, payload) {
     customer: customerUser._id,
     worker: workerProfile.user._id,
     amount: booking.estimatedPrice,
+    amountPaise: Math.round(Number(booking.estimatedPrice || 0) * 100),
+    currency: 'INR',
     method: booking.paymentMethod,
+    provider: PAYMENT_PROVIDERS.MANUAL,
     status: PAYMENT_STATUS.PENDING,
   });
 
@@ -166,8 +171,13 @@ export async function listUserBookings(user, query = {}) {
     Booking.countDocuments(filter),
   ]);
 
+  const enrichedItems =
+    mongoose.connection.readyState === 1
+      ? await attachPaymentsToBookings(items)
+      : items;
+
   return {
-    items,
+    items: enrichedItems,
     meta: {
       page,
       limit,
@@ -195,6 +205,11 @@ export async function getBookingByIdForActor(bookingId, actorUser) {
 
   if (!isOwner) {
     throw new ApiError(403, 'You are not authorized to view this booking');
+  }
+
+  if (mongoose.connection.readyState === 1) {
+    const [enriched] = await attachPaymentsToBookings([booking]);
+    return enriched;
   }
 
   return booking;
@@ -493,15 +508,34 @@ export async function completeWorkerBooking(bookingId, workerUser, payload = {})
       throw new ApiError(409, 'Booking must be IN_PROGRESS before completing');
     }
 
+    const existingPayment = await Payment.findOne({ booking: updated._id });
+    const hasExplicitManualRef = Boolean(payload.transactionRef);
+    const keepAlreadyPaid =
+      existingPayment &&
+      [PAYMENT_STATUS.CAPTURED, PAYMENT_STATUS.RECORDED].includes(
+        existingPayment.status
+      );
+
     await Payment.findOneAndUpdate(
       { booking: updated._id },
       {
         $set: {
+          customer: updated.customer,
+          worker: updated.worker,
           amount: finalAmount,
-          method,
-          status: PAYMENT_STATUS.RECORDED,
-          transactionRef: payload.transactionRef || '',
-          paymentDate: new Date(),
+          amountPaise: Math.round(Number(finalAmount || 0) * 100),
+          currency: 'INR',
+          ...(keepAlreadyPaid
+            ? {}
+            : {
+                method,
+                provider: PAYMENT_PROVIDERS.MANUAL,
+                status: hasExplicitManualRef
+                  ? PAYMENT_STATUS.RECORDED
+                  : PAYMENT_STATUS.PENDING,
+                transactionRef: payload.transactionRef || '',
+                paymentDate: hasExplicitManualRef ? new Date() : null,
+              }),
         },
       },
       session ? { upsert: true, session } : { upsert: true }

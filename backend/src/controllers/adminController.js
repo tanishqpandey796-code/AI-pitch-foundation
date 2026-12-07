@@ -10,6 +10,7 @@ import {
 } from '../constants/userRoles.js';
 import { cancelBookingByActor } from '../services/bookingService.js';
 import { createAndEmitNotification } from '../services/notificationService.js';
+import { attachPaymentsToBookings } from '../services/paymentService.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -293,8 +294,10 @@ export const listAdminBookings = asyncHandler(async (req, res) => {
     Booking.countDocuments(filter),
   ]);
 
+  const enrichedItems = await attachPaymentsToBookings(items);
+
   res.status(200).json(
-    new ApiResponse(200, items, 'Bookings fetched', {
+    new ApiResponse(200, enrichedItems, 'Bookings fetched', {
       page,
       limit,
       total,

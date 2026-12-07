@@ -18,6 +18,12 @@ const STATUS_MAP = {
   OPEN: { label: 'Open', variant: 'error' },
   UNDER_REVIEW: { label: 'Under Review', variant: 'primary' },
   RESOLVED: { label: 'Resolved', variant: 'success' },
+  CREATED: { label: 'Order Created', variant: 'primary' },
+  AUTHORIZED: { label: 'Authorized', variant: 'secondary' },
+  CAPTURED: { label: 'Paid (Razorpay)', variant: 'success' },
+  RECORDED: { label: 'Cash Collected', variant: 'success' },
+  FAILED: { label: 'Failed', variant: 'error' },
+  REFUNDED: { label: 'Refunded', variant: 'neutral' },
   true: { label: 'Active', variant: 'success' },
   false: { label: 'Inactive', variant: 'neutral' },
 };

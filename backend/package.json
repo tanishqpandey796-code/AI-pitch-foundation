@@ -9,8 +9,9 @@
     "dev": "nodemon src/server.js",
     "dev:local": "node src/scripts/startLocalEnvironment.js",
     "start": "node src/server.js",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
     "test:browser": "node tests/e2e/browserSuite.mjs",
+    "test:payments-e2e": "node tests/e2e/paymentE2eSuite.mjs",
     "seed:categories": "node src/scripts/seedCategories.js",
     "create:admin": "node src/scripts/createAdmin.js"
   },
@@ -25,6 +26,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
     "morgan": "^1.10.0",
+    "razorpay": "^2.9.8",
     "socket.io": "^4.8.4",
     "zod": "^3.24.1"
   },

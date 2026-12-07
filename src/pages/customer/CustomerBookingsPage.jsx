@@ -16,7 +16,14 @@ import {
 import { useCustomer } from '../../context/CustomerContext';
 import { getApiErrorMessage } from '../../services/api';
 import { Badge, Button, Card, EmptyState, LoadingSpinner, Modal } from '../../components/common';
-import { BOOKING_STATUS_BADGE_VARIANT, formatBookingStatus } from '../../utils/statusFormat';
+import {
+  BOOKING_STATUS_BADGE_VARIANT,
+  formatBookingStatus,
+  formatPaymentMethod,
+  formatPaymentStatus,
+  PAYMENT_STATUS_BADGE_VARIANT,
+} from '../../utils/statusFormat';
+import CustomerPaymentModal from '../../components/customer/CustomerPaymentModal';
 
 const STATUS_TABS = [
   { key: 'ALL', label: 'All' },
@@ -49,6 +56,7 @@ export default function CustomerBookingsPage() {
   const [reviewTarget, setReviewTarget] = useState(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+  const [paymentTarget, setPaymentTarget] = useState(null);
   const [submittingId, setSubmittingId] = useState('');
   const [feedbackMessage, setFeedbackMessage] = useState('');
   const [actionError, setActionError] = useState('');
@@ -224,6 +232,13 @@ export default function CustomerBookingsPage() {
             const canConfirm = booking.status === 'ACCEPTED';
             const canCancel = ['PENDING', 'ACCEPTED', 'CONFIRMED'].includes(booking.status);
             const canReview = booking.status === 'COMPLETED';
+            const paymentInfo = booking.payment || null;
+            const paymentStatus = paymentInfo?.status || 'PENDING';
+            const isPaid = ['CAPTURED', 'RECORDED'].includes(paymentStatus);
+            const canPay =
+              booking.status === 'COMPLETED' &&
+              Number(booking.finalPrice ?? 0) > 0 &&
+              !isPaid;
             const isBusy = submittingId === booking._id;
 
             return (
@@ -265,8 +280,18 @@ export default function CustomerBookingsPage() {
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <CreditCard className="h-4 w-4 text-[#14B8A6]" />
-                        {booking.paymentMethod || 'CASH'}
+                        {formatPaymentMethod(paymentInfo?.method || booking.paymentMethod)}
                       </span>
+                      {booking.status === 'COMPLETED' && (
+                        <Badge
+                          variant={
+                            PAYMENT_STATUS_BADGE_VARIANT[paymentStatus] ||
+                            'neutral'
+                          }
+                        >
+                          {formatPaymentStatus(paymentStatus)}
+                        </Badge>
+                      )}
                     </div>
 
                     <p className="inline-flex items-start gap-1.5 text-xs text-[#64748B]">
@@ -293,6 +318,28 @@ export default function CustomerBookingsPage() {
                           onClick={() => handleConfirm(booking._id)}
                         >
                           {isBusy ? 'Confirming...' : 'Confirm Booking'}
+                        </Button>
+                      )}
+                      {canPay && (
+                        <Button
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setActionError('');
+                            setPaymentTarget(booking);
+                          }}
+                        >
+                          <CreditCard className="mr-1.5 h-3.5 w-3.5" />
+                          Pay Now
+                        </Button>
+                      )}
+                      {isPaid && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setPaymentTarget(booking)}
+                        >
+                          Receipt
                         </Button>
                       )}
                       {canReview && (
@@ -397,12 +444,34 @@ export default function CustomerBookingsPage() {
                     : 'TBD'}{' '}
                   • {detailBooking.timeSlot}
                 </p>
-                <p className="text-xs text-[#64748B]">
-                  Payment: {detailBooking.paymentMethod || 'CASH'} • Rs.{' '}
-                  {Number(
-                    detailBooking.finalPrice ?? detailBooking.estimatedPrice ?? 0,
-                  ).toLocaleString()}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
+                  <span>
+                    {formatPaymentMethod(
+                      detailBooking.payment?.method || detailBooking.paymentMethod || 'CASH'
+                    )}{' '}
+                    • Rs.{' '}
+                    {Number(
+                      detailBooking.finalPrice ?? detailBooking.estimatedPrice ?? 0
+                    ).toLocaleString()}
+                  </span>
+                  <Badge
+                    variant={
+                      PAYMENT_STATUS_BADGE_VARIANT[
+                        detailBooking.payment?.status || 'PENDING'
+                      ] || 'neutral'
+                    }
+                  >
+                    {formatPaymentStatus(detailBooking.payment?.status || 'PENDING')}
+                  </Badge>
+                </div>
+                {(detailBooking.payment?.razorpayPaymentId ||
+                  detailBooking.payment?.transactionRef) && (
+                  <p className="mt-1 text-[11px] font-mono text-[#64748B]">
+                    Ref:{' '}
+                    {detailBooking.payment?.razorpayPaymentId ||
+                      detailBooking.payment?.transactionRef}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -516,7 +585,6 @@ export default function CustomerBookingsPage() {
         </Modal>
       )}
 
-      {/* Review Modal */}
       {reviewTarget && (
         <Modal
           isOpen={Boolean(reviewTarget)}
@@ -574,6 +642,13 @@ export default function CustomerBookingsPage() {
           </form>
         </Modal>
       )}
+
+      <CustomerPaymentModal
+        booking={paymentTarget}
+        isOpen={Boolean(paymentTarget)}
+        onClose={() => setPaymentTarget(null)}
+        onPaymentUpdated={reloadCustomerData}
+      />
     </div>
   );
 }

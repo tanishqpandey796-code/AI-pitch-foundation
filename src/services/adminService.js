@@ -65,6 +65,14 @@ export async function listAdminBookings(params = {}) {
   };
 }
 
+export async function listAdminPayments(params = {}) {
+  const { data } = await apiClient.get('/admin/payments', { params });
+  return {
+    items: data.data || [],
+    meta: data.meta || { page: 1, limit: 20, total: 0, totalPages: 1 },
+  };
+}
+
 export async function cancelBookingAsAdmin(bookingId, reason) {
   const { data } = await apiClient.patch(`/admin/bookings/${bookingId}/cancel`, {
     reason,

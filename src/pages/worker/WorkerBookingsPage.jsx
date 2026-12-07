@@ -22,7 +22,7 @@ const BOOKING_TABS = [
 ];
 
 export default function WorkerBookingsPage() {
-  const { bookings, loading, transitionBookingStatus } = useWorker();
+  const { bookings, loading, transitionBookingStatus, confirmCashCollection } = useWorker();
 
   const [activeTab, setActiveTab] = useState('ALL');
   const [detailBooking, setDetailBooking] = useState(null);
@@ -48,6 +48,16 @@ export default function WorkerBookingsPage() {
     setBusyId(id);
     try {
       await transitionBookingStatus(id, 'IN_PROGRESS');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleMarkCashCollected = async (booking) => {
+    if (!booking?.payment?._id) return;
+    setBusyId(booking._id);
+    try {
+      await confirmCashCollection(booking.payment._id);
     } finally {
       setBusyId('');
     }
@@ -132,6 +142,7 @@ export default function WorkerBookingsPage() {
               onViewDetails={(b) => setDetailBooking(b)}
               onMarkInProgress={handleStart}
               onMarkCompleted={openCompletePrompt}
+              onMarkCashCollected={handleMarkCashCollected}
               onCancel={(b) => setCancelTarget(b)}
             />
           ))}
@@ -144,6 +155,7 @@ export default function WorkerBookingsPage() {
         onClose={() => setDetailBooking(null)}
         onMarkInProgress={handleStart}
         onMarkCompleted={openCompletePrompt}
+        onMarkCashCollected={handleMarkCashCollected}
         onCancelBooking={(b) => setCancelTarget(b)}
       />
 

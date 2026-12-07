@@ -23,6 +23,7 @@ import {
   rejectWorkerBooking,
   startWorkerBooking,
 } from '../services/bookingService';
+import { confirmCashCollected } from '../services/paymentService';
 
 const WorkerContext = createContext(null);
 
@@ -185,6 +186,22 @@ export function WorkerProvider({ children }) {
     [loadWorkerData, showFeedback]
   );
 
+  const confirmCashCollection = useCallback(
+    async (paymentId) => {
+      try {
+        const updated = await confirmCashCollected(paymentId);
+        await loadWorkerData();
+        showFeedback('success', 'Cash payment marked as collected.');
+        return updated;
+      } catch (err) {
+        const message = getApiErrorMessage(err, 'Failed to record cash collection.');
+        showFeedback('error', message);
+        throw err;
+      }
+    },
+    [loadWorkerData, showFeedback]
+  );
+
   const cancelBooking = useCallback(
     async (bookingId, reason) => {
       try {
@@ -294,6 +311,7 @@ export function WorkerProvider({ children }) {
       rejectRequest,
       startBooking,
       completeBooking,
+      confirmCashCollection,
       cancelBooking,
       transitionBookingStatus,
       updateProfile,
@@ -318,6 +336,7 @@ export function WorkerProvider({ children }) {
       rejectRequest,
       startBooking,
       completeBooking,
+      confirmCashCollection,
       cancelBooking,
       transitionBookingStatus,
       updateProfile,

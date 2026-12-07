@@ -1,7 +1,12 @@
-import { Calendar, Clock, Eye, MessageSquare } from 'lucide-react';
+import { Calendar, Clock, CreditCard, Eye, MessageSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card } from '@/components/common';
 import { VALID_BOOKING_TRANSITIONS } from '@/context/WorkerContext';
+import {
+  formatPaymentMethod,
+  formatPaymentStatus,
+  PAYMENT_STATUS_BADGE_VARIANT,
+} from '@/utils/statusFormat';
 import BookingStatusBadge from './BookingStatusBadge';
 import CustomerInfoCard from './CustomerInfoCard';
 
@@ -10,6 +15,7 @@ export default function WorkerBookingCard({
   onViewDetails,
   onMarkInProgress,
   onMarkCompleted,
+  onMarkCashCollected,
   onCancel,
   busy = false,
 }) {
@@ -17,6 +23,16 @@ export default function WorkerBookingCard({
   const canStart = allowedNext.includes('IN_PROGRESS');
   const canComplete = allowedNext.includes('COMPLETED');
   const canCancel = allowedNext.includes('CANCELLED');
+  const paymentStatus = booking.payment?.status || 'PENDING';
+  const paymentMethod = booking.payment?.method || booking.paymentMethod || 'CASH';
+  const isRazorpay =
+    booking.payment?.provider === 'razorpay' || paymentMethod === 'RAZORPAY';
+  const isSettled = ['CAPTURED', 'RECORDED', 'REFUNDED'].includes(paymentStatus);
+  const canCollectCash =
+    booking.status === 'COMPLETED' &&
+    Boolean(booking.payment?._id) &&
+    !isRazorpay &&
+    !isSettled;
 
   const displayPrice = booking.finalPrice ?? booking.estimatedPrice ?? 0;
   const dateLabel = booking.scheduledDate
@@ -32,6 +48,10 @@ export default function WorkerBookingCard({
               {booking.bookingCode}
             </span>
             <BookingStatusBadge status={booking.status} />
+            <Badge variant={PAYMENT_STATUS_BADGE_VARIANT[paymentStatus] || 'neutral'}>
+              {formatPaymentStatus(paymentStatus)}
+            </Badge>
+            <Badge variant="neutral">{formatPaymentMethod(paymentMethod)}</Badge>
             {booking.category?.name && (
               <Badge variant="neutral">{booking.category.name}</Badge>
             )}
@@ -88,6 +108,11 @@ export default function WorkerBookingCard({
             <p className="text-xl font-bold text-ink">
               Rs. {Number(displayPrice).toLocaleString()}
             </p>
+            {(booking.payment?.razorpayPaymentId || booking.payment?.transactionRef) && (
+              <p className="mt-0.5 text-[11px] font-mono text-ink-secondary">
+                Ref: {booking.payment?.razorpayPaymentId || booking.payment?.transactionRef}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -131,6 +156,18 @@ export default function WorkerBookingCard({
                 onClick={() => onMarkCompleted?.(booking._id)}
               >
                 {busy ? 'Completing...' : 'Mark Completed'}
+              </Button>
+            )}
+
+            {canCollectCash && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                leftIcon={CreditCard}
+                onClick={() => onMarkCashCollected?.(booking)}
+              >
+                {busy ? 'Saving...' : 'Mark Cash Collected'}
               </Button>
             )}
 

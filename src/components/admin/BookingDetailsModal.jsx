@@ -1,6 +1,6 @@
 import { Calendar, Clock, CreditCard, CheckCircle2, User, ShieldCheck } from 'lucide-react';
 import { Badge, Button, Modal } from '@/components/common';
-import { formatBookingStatus } from '@/utils/statusFormat';
+import { formatBookingStatus, formatPaymentMethod } from '@/utils/statusFormat';
 import StatusBadge from './StatusBadge';
 
 export default function BookingDetailsModal({
@@ -44,8 +44,9 @@ export default function BookingDetailsModal({
     >
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={booking.status} />
+            <StatusBadge status={booking.payment?.status || 'PENDING'} />
             {booking.category?.name && (
               <Badge variant="neutral">{booking.category.name}</Badge>
             )}
@@ -102,9 +103,42 @@ export default function BookingDetailsModal({
           </span>
           <span className="inline-flex items-center gap-2 text-ink-secondary">
             <CreditCard className="h-4 w-4 text-primary" />
-            <span>{booking.paymentMethod || 'CASH'}</span>
+            <span>
+              {formatPaymentMethod(booking.payment?.method || booking.paymentMethod)}
+            </span>
           </span>
         </div>
+
+        {(booking.payment?.razorpayPaymentId ||
+          booking.payment?.razorpayOrderId ||
+          booking.payment?.transactionRef) && (
+          <div className="rounded-xl border border-border bg-background px-4 py-3 text-xs text-ink-secondary space-y-1">
+            {booking.payment?.razorpayPaymentId && (
+              <p>
+                Razorpay Payment ID:{' '}
+                <span className="font-mono font-medium text-ink">
+                  {booking.payment.razorpayPaymentId}
+                </span>
+              </p>
+            )}
+            {booking.payment?.razorpayOrderId && (
+              <p>
+                Razorpay Order ID:{' '}
+                <span className="font-mono text-ink">
+                  {booking.payment.razorpayOrderId}
+                </span>
+              </p>
+            )}
+            {booking.payment?.transactionRef && (
+              <p>
+                Receipt / Ref:{' '}
+                <span className="font-mono font-medium text-ink">
+                  {booking.payment.transactionRef}
+                </span>
+              </p>
+            )}
+          </div>
+        )}
 
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">

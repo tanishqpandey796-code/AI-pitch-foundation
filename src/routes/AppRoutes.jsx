@@ -28,6 +28,7 @@ import AdminDashboardPage from '@/pages/admin/AdminDashboardPage';
 import AdminCustomersPage from '@/pages/admin/AdminCustomersPage';
 import AdminWorkersPage from '@/pages/admin/AdminWorkersPage';
 import AdminBookingsPage from '@/pages/admin/AdminBookingsPage';
+import AdminPaymentsPage from '@/pages/admin/AdminPaymentsPage';
 import AdminCategoriesPage from '@/pages/admin/AdminCategoriesPage';
 import AdminReportsPage from '@/pages/admin/AdminReportsPage';
 
@@ -100,6 +101,7 @@ export default function AppRoutes() {
         <Route path="customers" element={<AdminCustomersPage />} />
         <Route path="workers" element={<AdminWorkersPage />} />
         <Route path="bookings" element={<AdminBookingsPage />} />
+        <Route path="payments" element={<AdminPaymentsPage />} />
         <Route path="categories" element={<AdminCategoriesPage />} />
         <Route path="reports" element={<AdminReportsPage />} />
       </Route>

@@ -1,8 +1,13 @@
 import { Calendar, Clock, CreditCard, CheckCircle2, MessageSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Button, Modal } from '@/components/common';
+import { Badge, Button, Modal } from '@/components/common';
 import { VALID_BOOKING_TRANSITIONS } from '@/context/WorkerContext';
-import { formatBookingStatus } from '@/utils/statusFormat';
+import {
+  formatBookingStatus,
+  formatPaymentMethod,
+  formatPaymentStatus,
+  PAYMENT_STATUS_BADGE_VARIANT,
+} from '@/utils/statusFormat';
 import BookingStatusBadge from './BookingStatusBadge';
 import CustomerInfoCard from './CustomerInfoCard';
 
@@ -14,6 +19,7 @@ export default function BookingDetailModal({
   onRejectRequest,
   onMarkInProgress,
   onMarkCompleted,
+  onMarkCashCollected,
   onCancelBooking,
 }) {
   if (!item) return null;
@@ -24,6 +30,16 @@ export default function BookingDetailModal({
     ? new Date(item.scheduledDate).toLocaleDateString()
     : 'TBD';
   const priceLabel = item.finalPrice ?? item.estimatedPrice ?? 0;
+  const paymentStatus = item.payment?.status || 'PENDING';
+  const paymentMethod = item.payment?.method || item.paymentMethod || 'CASH';
+  const isRazorpay =
+    item.payment?.provider === 'razorpay' || paymentMethod === 'RAZORPAY';
+  const isSettled = ['CAPTURED', 'RECORDED', 'REFUNDED'].includes(paymentStatus);
+  const canCollectCash =
+    item.status === 'COMPLETED' &&
+    Boolean(item.payment?._id) &&
+    !isRazorpay &&
+    !isSettled;
 
   return (
     <Modal
@@ -109,15 +125,30 @@ export default function BookingDetailModal({
               Mark as Completed
             </Button>
           )}
+
+          {canCollectCash && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                onMarkCashCollected?.(item);
+                onClose();
+              }}
+            >
+              Mark Cash Collected
+            </Button>
+          )}
         </>
       }
     >
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-4 py-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <BookingStatusBadge status={item.status} />
+            <Badge variant={PAYMENT_STATUS_BADGE_VARIANT[paymentStatus] || 'neutral'}>
+              {formatPaymentStatus(paymentStatus)}
+            </Badge>
             <span className="text-xs text-ink-secondary">
-              {item.paymentMethod || 'CASH'}
+              {formatPaymentMethod(paymentMethod)}
             </span>
           </div>
           <div className="text-right">
@@ -129,6 +160,39 @@ export default function BookingDetailModal({
             </p>
           </div>
         </div>
+
+        {(item.payment?.razorpayPaymentId ||
+          item.payment?.razorpayOrderId ||
+          item.payment?.transactionRef ||
+          item.payment?.failureReason) && (
+          <div className="rounded-xl border border-border bg-surface px-4 py-3 text-xs text-ink-secondary space-y-1">
+            {item.payment?.razorpayPaymentId && (
+              <p>
+                Razorpay Payment ID:{' '}
+                <span className="font-mono font-medium text-ink">
+                  {item.payment.razorpayPaymentId}
+                </span>
+              </p>
+            )}
+            {item.payment?.razorpayOrderId && (
+              <p>
+                Razorpay Order ID:{' '}
+                <span className="font-mono text-ink">{item.payment.razorpayOrderId}</span>
+              </p>
+            )}
+            {item.payment?.transactionRef && (
+              <p>
+                Receipt / Ref:{' '}
+                <span className="font-mono font-medium text-ink">
+                  {item.payment.transactionRef}
+                </span>
+              </p>
+            )}
+            {item.payment?.failureReason && (
+              <p className="text-error">Failure note: {item.payment.failureReason}</p>
+            )}
+          </div>
+        )}
 
         <CustomerInfoCard
           name={item.customer?.name || 'Customer'}
@@ -157,7 +221,7 @@ export default function BookingDetailModal({
               <CreditCard className="h-3.5 w-3.5 text-primary" />
               Payment Method
             </span>
-            <p className="mt-1 font-semibold text-ink">{item.paymentMethod || 'CASH'}</p>
+            <p className="mt-1 font-semibold text-ink">{formatPaymentMethod(paymentMethod)}</p>
           </div>
         </div>
 
